@@ -63,7 +63,13 @@ const unknown = wanted.filter((id) => !catalog.some((c) => c.id === id));
 if (unknown.length) console.warn(`Unknown categories skipped: ${unknown.join(", ")}`);
 
 const OUT = path.resolve(config.out || `interface-inventory/${new Date().toISOString().slice(0, 10)}`);
-const MAX_VARIANTS = config.maxVariants ?? 40;
+// Caps are per category. The per-source cap keeps one big source from
+// using up a category before later sources (often the design system itself)
+// get a turn; the overall cap is a safety net. Hitting either is reported
+// loudly at the end, never silently.
+const MAX_VARIANTS = config.maxVariants ?? 400;
+const MAX_PER_SOURCE = config.maxVariantsPerSource ?? 60;
+const perSource = new Map();
 const MAX_PAGES = config.maxPagesPerSource ?? 15;
 const MAX_TABS = config.maxTabsPerPage ?? 40;
 const MAX_MOTION_STRIPS = config.maxMotionStrips ?? 16;
@@ -329,10 +335,14 @@ function recordVariant(catId, found, ctx) {
     if (!v.names.includes(nameKey) && v.names.length < 6) v.names.push(nameKey);
     return null;
   }
-  if (cat.variants.length >= MAX_VARIANTS) {
+  const psKey = `${catId}|${ctx.source}`;
+  const psCount = perSource.get(psKey) || 0;
+  if (cat.variants.length >= MAX_VARIANTS || psCount >= MAX_PER_SOURCE) {
     cat.truncated = true;
+    (cat.cappedSources ||= []).includes(ctx.source) || cat.cappedSources.push(ctx.source);
     return null;
   }
+  perSource.set(psKey, psCount + 1);
   v = {
     n: cat.variants.length + 1,
     file: null,
@@ -437,6 +447,10 @@ for (const source of config.sources) {
         const res = await page.goto(target.url, { waitUntil: "networkidle", timeout: 45000 });
         if (res && (!res.ok() || !/html/.test(res.headers()["content-type"] || ""))) {
           inventory.errors.push(`${source.name}: skipped ${target.url} (${res.status()} ${res.headers()["content-type"] || ""})`);
+          continue;
+        }
+        if (new URL(page.url()).origin !== new URL(target.url).origin) {
+          inventory.errors.push(`${source.name}: skipped ${target.url} (redirected off-site to ${new URL(page.url()).origin}, probably a sign-in)`);
           continue;
         }
         await page.waitForTimeout(source.settleMs ?? 500);
@@ -614,7 +628,7 @@ md += `| Category | Distinct variants | Instances seen | ${sourceNames.map((s) =
 for (const [id, c] of Object.entries(inventory.categories)) {
   if (id === "color-style") continue;
   const per = sourceNames.map((s) => c.variants.filter((v) => v.firstSeen?.source === s).length);
-  md += `| ${c.name} | ${c.variants.length}${c.truncated ? "+ (capped)" : ""} | ${c.instances} | ${per.join(" | ")} |\n`;
+  md += `| ${c.name} | ${c.variants.length}${c.truncated ? `+ (capped: ${(c.cappedSources || []).join(", ")})` : ""} | ${c.instances} | ${per.join(" | ")} |\n`;
 }
 for (const [id, c] of Object.entries(inventory.categories)) {
   md += `\n## ${c.name}\n\n`;
@@ -665,3 +679,6 @@ await writeFile(path.join(OUT, "summary-data.md"), md);
 await writeFile(path.join(OUT, "index.html"), html);
 console.log(`Done: ${inventory.pages.length} pages, ${Object.values(inventory.categories).reduce((n, c) => n + c.variants.length, 0)} variants → ${OUT}`);
 if (inventory.errors.length) console.log(`${inventory.errors.length} problem(s); see summary-data.md`);
+for (const c of Object.values(inventory.categories)) {
+  if (c.truncated) console.warn(`⚠ ${c.name} hit its variant cap${c.cappedSources?.length ? ` (${c.cappedSources.join(", ")})` : ""}. Some variants were NOT captured. Raise maxVariants or maxVariantsPerSource in the config and run it again.`);
+}

@@ -47,6 +47,15 @@ Write a config file next to the user's project:
   board work for everyone.
 - `scale` (default `2`) is the screenshot pixel density. 2x keeps the
   screenshots crisp when people zoom in on the board.
+- `maxVariantsPerSource` (default `60`) and `maxVariants` (default `400`)
+  cap how many distinct variants each category keeps, per source and
+  overall. The per-source cap is what makes sure a big product early in the
+  list can't crowd out the design system later in the list. If a category
+  hits either cap, the script says so loudly at the end and in
+  `summary-data.md`; tell the user, and raise the cap if it matters.
+- Pages that redirect to another site (usually a sign-in page) are
+  skipped and listed under problems, so nobody's login form ends up in
+  the inventory.
 - `categories` takes ids from `CATEGORIES.md`, such as `["forms", "buttons"]`.
 - Add `{ "name": "mobile", "width": 390, "height": 844 }` to `viewports`
   for a responsive pass.
