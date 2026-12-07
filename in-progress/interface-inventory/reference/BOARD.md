@@ -21,20 +21,39 @@ connection can actually do.
 node scripts/figjam-plan.mjs --inventory interface-inventory/YYYY-MM-DD --title "Interface Inventory: <product>"
 ```
 
-This reads `inventory.json`, resizes each screenshot to the size it'll be
-shown at, and writes three things to `<inventory>/figjam/`:
+Add `--public-url "<source name>=<public origin>"` for any source you
+captured from a local or staging server, so its links work for everyone.
 
-- `00-board.js`: Plugin API code that builds the whole board, which means a
-  "Start here" header, a section for every category in scope (with its
-  description, where it hides, and the counts from this run), and an empty,
-  captioned frame for every screenshot.
-- `uploads.json`: the screenshots, in the same order as the frames.
-- `img/`: the resized screenshots.
+This reads `inventory.json` and writes `<inventory>/figjam/00-board.js`,
+Plugin API code that builds the whole board:
+
+- **Start here:** the title, how to use the board, and an "Assets used in
+  this inventory" list that links every page and story the capture looked
+  at, grouped by source.
+- **One section per category,** with its description and counts.
+- **Color & Style as real swatches,** not pictures of swatches: every color
+  from every source in one place, clustered by hue (neutrals first, sorted
+  light to dark), with use counts, the sources that use it, and
+  near-duplicates called out. Radii, shadows, and font families per source
+  sit underneath.
+- **A card for every other variant:** the screenshot, where it was found
+  and how often, its class names as code, the properties that make it
+  distinct (every font property, for typography), and a link to the page
+  it came from.
+- **Focus states next to their components.** A button's focus ring sits in
+  Buttons and a field's in Forms; States & Focus keeps the most common
+  focus treatment across everything, plus any focus states that don't
+  belong to a component.
+
+It also writes `uploads.json` (the screenshots, in frame order) and copies
+the screenshots, untouched, to `img/`. Screenshots are shown one board unit
+per captured pixel, so a 2x capture stays sharp.
 
 ### 2. Build it
 
 Create a new FigJam file, then run `00-board.js` with `use_figma`. It
 returns `frameIds`, one per screenshot, in the same order as `uploads.json`.
+Each empty frame is also named `img:<category>--NN` after its screenshot.
 
 ### 3. Fill the frames
 
@@ -56,8 +75,8 @@ can't, you have two choices:
   travels through your context, so keep it to small inventories (a dozen or
   two screenshots).
 - **Leave the frames empty** and say so plainly. Each frame is sized to
-  its screenshot and numbered within its section in the same order as
-  `uploads.json`, so a person (or an agent on their own machine, where the
+  its screenshot and named after it (`img:buttons--01`), in the same order
+  as `uploads.json`, so a person (or an agent on their own machine, where the
   upload step usually works fine) can fill them in later.
 
 ### 4. Check it

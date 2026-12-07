@@ -28,6 +28,7 @@ Write a config file next to the user's project:
   "maxPagesPerSource": 15,
   "sources": [
     { "name": "Marketing site", "urls": ["https://example.com/"], "crawl": 10 },
+    { "name": "Local build", "urls": ["http://localhost:8080/"], "publicUrl": "https://staging.example.com/" },
     { "name": "Checkout", "urls": ["https://example.com/cart", "https://example.com/checkout"] },
     { "name": "Design system", "storybook": "https://storybook.example.com" },
     { "name": "Admin", "urls": ["https://admin.example.com/"], "storageState": "admin-session.json" }
@@ -41,6 +42,11 @@ Write a config file next to the user's project:
 - `storageState` is a saved Playwright session for logged-in areas (the
   user can create one with `npx playwright codegen --save-storage=admin-session.json <url>`
   and sign in themselves).
+- `publicUrl` is optional. When you capture a local or staging build, it
+  tells the board where the same pages live publicly, so the links on the
+  board work for everyone.
+- `scale` (default `2`) is the screenshot pixel density. 2x keeps the
+  screenshots crisp when people zoom in on the board.
 - `categories` takes ids from `CATEGORIES.md`, such as `["forms", "buttons"]`.
 - Add `{ "name": "mobile", "width": 390, "height": 844 }` to `viewports`
   for a responsive pass.

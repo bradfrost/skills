@@ -68,6 +68,11 @@ const MAX_PAGES = config.maxPagesPerSource ?? 15;
 const MAX_TABS = config.maxTabsPerPage ?? 40;
 const MAX_MOTION_STRIPS = config.maxMotionStrips ?? 16;
 const VIEWPORTS = config.viewports ?? [{ name: "desktop", width: 1280, height: 800 }];
+// Screenshots are taken at 2x by default so they stay crisp on a board.
+const SCALE = config.scale ?? 2;
+// Focus states get filed under the component they belong to (a button's
+// focus ring sits with the buttons); anything else stays in States & Focus.
+const FOCUS_HOMES = ["buttons", "forms", "navigation", "interactive", "overlays", "lists", "data-display", "media", "blocks", "messaging"];
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "x";
 const pad = (n) => String(n).padStart(2, "0");
@@ -228,7 +233,19 @@ window.__ii = (() => {
       base.set(el, Object.fromEntries(FOCUS_PROPS.map((p) => [p, cs.getPropertyValue(p)])));
     }
   }
-  function focused() {
+  const ownerOf = (el, homes) => {
+    const hit = (h, e) => { try { if (h.selectors.length && e.matches(h.selectors.join(','))) return true; } catch {}
+      const cls = (typeof e.className === 'string' ? e.className : '').split(/\s+/);
+      return (h.classTokens || []).some((w) => cls.some((t) => !t.includes('__') && (t === w || t.startsWith(w + '-') || t.endsWith('-' + w)))); };
+    for (const h of homes) if (hit(h, el)) return h.id;
+    // Otherwise the highest-priority home it sits inside (a link in a nav's
+    // list belongs to the navigation, not the list).
+    for (const h of homes)
+      for (let n = el.parentElement || (el.getRootNode() && el.getRootNode().host); n; n = n.parentElement || (n.getRootNode() && n.getRootNode().host))
+        if (hit(h, n)) return h.id;
+    return '';
+  };
+  function focused(homes) {
     let el = document.activeElement;
     while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
     if (!el || el === document.body || ignored(el)) return null;
@@ -236,10 +253,10 @@ window.__ii = (() => {
     const now = Object.fromEntries(FOCUS_PROPS.map((p) => [p, cs.getPropertyValue(p)]));
     const before = base.get(el) || {};
     const changed = FOCUS_PROPS.filter((p) => before[p] !== undefined && before[p] !== now[p]);
-    const values = { kind: el.tagName.toLowerCase() === 'a' ? 'link' : /input|select|textarea/.test(el.tagName.toLowerCase()) ? 'field' : 'control' };
+    const values = { kind: el.tagName.toLowerCase() === 'a' ? 'link' : /input|select|textarea/.test(el.tagName.toLowerCase()) ? 'field' : 'control', component: ownerOf(el, homes || []) };
     for (const p of changed) values[p] = now[p];
     if (now['outline-style'] !== 'none' && !changed.includes('outline-style')) Object.assign(values, { 'outline-style': now['outline-style'], 'outline-width': now['outline-width'], 'outline-color': now['outline-color'] });
-    if (Object.keys(values).length === 1) values.visibleChange = 'none detected';
+    if (Object.keys(values).length === 2) values.visibleChange = 'none detected';
     const r = el.getBoundingClientRect();
     return { id: tag(el), values, name: describe(el), w: Math.round(r.width), h: Math.round(r.height) };
   }
@@ -307,7 +324,7 @@ function recordVariant(catId, found, ctx) {
   if (v) {
     v.instances++;
     v.sources[ctx.source] = (v.sources[ctx.source] || 0) + 1;
-    if (!v.pages.includes(ctx.page) && v.pages.length < 8) v.pages.push(ctx.page);
+    if (!v.pages.includes(ctx.page) && v.pages.length < 8) { v.pages.push(ctx.page); v.urls.push(ctx.url); }
     const nameKey = [found.name.tag, found.name.classes, found.name.hosts[0] || ""].join(" ");
     if (!v.names.includes(nameKey) && v.names.length < 6) v.names.push(nameKey);
     return null;
@@ -325,8 +342,9 @@ function recordVariant(catId, found, ctx) {
     instances: 1,
     sources: { [ctx.source]: 1 },
     pages: [ctx.page],
+    urls: [ctx.url],
     names: [[found.name.tag, found.name.classes, found.name.hosts[0] || ""].join(" ")],
-    firstSeen: { source: ctx.source, page: ctx.page, viewport: ctx.viewport },
+    firstSeen: { source: ctx.source, page: ctx.page, url: ctx.url, viewport: ctx.viewport },
   };
   fingerprints.set(key, v);
   cat.variants.push(v);
@@ -381,9 +399,9 @@ async function motionStrip(page, cdp, v, tmpId, ctx) {
     v.screenshotError = e.message.split("\n")[0];
     if (!frames.length) return;
   }
-  const strip = await browser.newPage();
+  const strip = await browser.newPage({ deviceScaleFactor: SCALE });
   const cells = frames
-    .map((f) => `<figure><img src="data:image/png;base64,${f.buf.toString("base64")}"><figcaption>${f.label}</figcaption></figure>`)
+    .map((f) => `<figure><img style="width:${Math.min(360, v.size[0])}px" src="data:image/png;base64,${f.buf.toString("base64")}"><figcaption>${f.label}</figcaption></figure>`)
     .join("");
   await strip.setContent(
     `<style>body{margin:0;font:12px system-ui;background:#fff}main{display:flex;gap:12px;padding:12px;align-items:flex-end}figure{margin:0;text-align:center}img{max-width:360px;border:1px dashed #ccc}</style><main>${cells}</main>`
@@ -396,12 +414,13 @@ async function motionStrip(page, cdp, v, tmpId, ctx) {
 }
 
 let motionStrips = 0;
+const focusHomes = catalog.filter((c) => FOCUS_HOMES.includes(c.id)).sort((a, b) => FOCUS_HOMES.indexOf(a.id) - FOCUS_HOMES.indexOf(b.id)).map((c) => ({ id: c.id, selectors: c.selectors || [], classTokens: c.classTokens || [] }));
 for (const source of config.sources) {
-  inventory.sources.push({ name: source.name, kind: source.storybook ? "storybook" : "pages" });
+  inventory.sources.push({ name: source.name, kind: source.storybook ? "storybook" : "pages", ...(source.publicUrl ? { publicUrl: source.publicUrl } : {}) });
   inventory.palette[source.name] = { colors: {}, radii: {}, shadows: {}, fonts: {} };
   inventory.motionMeta[source.name] = { reducedMotionRules: 0, pagesWithUnreadableSheets: 0 };
   for (const vp of VIEWPORTS) {
-    const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, ...(source.storageState ? { storageState: source.storageState } : {}) });
+    const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: SCALE, ...(source.storageState ? { storageState: source.storageState } : {}) });
     const page = await context.newPage();
     await page.addInitScript(PAGE_HELPERS);
     let cdp = null;
@@ -413,7 +432,7 @@ for (const source of config.sources) {
     }
     const targets = await pagesFor(source, page);
     for (const target of targets) {
-      const ctx = { source: source.name, page: target.label, viewport: vp.name };
+      const ctx = { source: source.name, page: target.label, url: target.url, viewport: vp.name };
       try {
         const res = await page.goto(target.url, { waitUntil: "networkidle", timeout: 45000 });
         if (res && (!res.ok() || !/html/.test(res.headers()["content-type"] || ""))) {
@@ -427,7 +446,7 @@ for (const source of config.sources) {
         inventory.errors.push(`${source.name}: ${target.url} didn't load (${e.message.split("\n")[0]})`);
         continue;
       }
-      inventory.pages.push({ ...ctx, url: target.url });
+      inventory.pages.push({ ...ctx });
       for (const cat of categories) {
         try {
           if (cat.special === "palette") {
@@ -459,7 +478,7 @@ for (const source of config.sources) {
               let f = null;
               for (let tries = 0, last = ""; tries < 5; tries++) {
                 await page.waitForTimeout(cdp && tries === 0 ? 30 : 150);
-                f = await page.evaluate(() => window.__ii.focused());
+                f = await page.evaluate((homes) => window.__ii.focused(homes), focusHomes);
                 const now = JSON.stringify(f?.values);
                 if (now === last) break;
                 last = now;
@@ -494,7 +513,7 @@ if (inventory.categories["color-style"]) {
   await mkdir(path.join(OUT, "color-style"), { recursive: true });
   for (const [i, [source, p]] of Object.entries(inventory.palette).entries()) {
     const top = (bag, n) => Object.entries(bag).sort((a, b) => b[1] - a[1]).slice(0, n);
-    const sheet = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    const sheet = await browser.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: SCALE });
     const sw = top(p.colors, 60).map(([c, n]) => `<div class=s><i style="background:${c}"></i><b>${c}</b><span>${n}×</span></div>`).join("");
     const rad = top(p.radii, 16).map(([r, n]) => `<div class=r><i style="border-radius:${r}"></i><b>${r}</b><span>${n}×</span></div>`).join("");
     const sh = top(p.shadows, 12).map(([s, n]) => `<div class=r><i style="box-shadow:${s}"></i><b>${s.slice(0, 60)}</b><span>${n}×</span></div>`).join("");
@@ -523,6 +542,60 @@ if (inventory.categories["color-style"]) {
 }
 await browser.close();
 
+// ---------- color clusters (every source together, grouped by hue) ----------
+
+function parseColor(c) {
+  const m = String(c).match(/rgba?\(([^)]+)\)/);
+  if (!m) return null;
+  const [r, g, b, a = 1] = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+  return { r, g, b, a };
+}
+const hex = ({ r, g, b, a }) => "#" + [r, g, b, ...(a < 1 ? [Math.round(a * 255)] : [])].map((n) => n.toString(16).padStart(2, "0")).join("").toUpperCase();
+function oklch({ r, g, b }) {
+  const lin = (u) => ((u /= 255) <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4);
+  const [R, G, B] = [lin(r), lin(g), lin(b)];
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const Bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return { L, C: Math.hypot(A, Bb), H: ((Math.atan2(Bb, A) * 180) / Math.PI + 360) % 360, A, B: Bb };
+}
+const HUES = [["Reds", 0, 30], ["Oranges", 30, 70], ["Yellows", 70, 110], ["Greens", 110, 165], ["Teals", 165, 215], ["Blues", 215, 280], ["Purples", 280, 320], ["Pinks", 320, 350], ["Reds", 350, 361]];
+if (inventory.categories["color-style"]) {
+  const all = {};
+  for (const [source, p] of Object.entries(inventory.palette))
+    for (const [c, n] of Object.entries(p.colors)) {
+      const rgb = parseColor(c);
+      if (!rgb) continue;
+      const key = hex(rgb);
+      const e = (all[key] ||= { hex: key, css: c, rgb, uses: 0, sources: {} });
+      e.uses += n;
+      e.sources[source] = (e.sources[source] || 0) + n;
+    }
+  const clusters = {};
+  for (const e of Object.values(all)) {
+    e.ok = oklch(e.rgb);
+    const name = e.rgb.a < 1 ? "Translucent" : e.ok.C < 0.035 ? "Neutrals" : HUES.find(([, lo, hi]) => e.ok.H >= lo && e.ok.H < hi)[0];
+    (clusters[name] ||= []).push(e);
+  }
+  const order = ["Neutrals", ...new Set(HUES.map((h) => h[0])), "Translucent"];
+  inventory.colorClusters = order
+    .filter((n) => clusters[n])
+    .map((name) => {
+      const colors = clusters[name].sort((a, b) => b.ok.L - a.ok.L);
+      // Near-duplicates: colors a person would struggle to tell apart.
+      const near = [];
+      for (let i = 0; i < colors.length; i++)
+        for (let j = i + 1; j < colors.length; j++) {
+          const [x, y] = [colors[i].ok, colors[j].ok];
+          if (Math.hypot(x.L - y.L, x.A - y.A, x.B - y.B) < 0.03) near.push([colors[i].hex, colors[j].hex]);
+        }
+      return { name, colors: colors.map(({ hex, css, uses, sources }) => ({ hex, css, uses, sources })), nearDuplicates: near };
+    });
+}
+
 // ---------- summary data (descriptive, no judgments) ----------
 
 function varyingProps(variants) {
@@ -547,6 +620,11 @@ for (const [id, c] of Object.entries(inventory.categories)) {
   md += `\n## ${c.name}\n\n`;
   if (id === "color-style") {
     for (const v of c.variants) md += `- **${Object.keys(v.sources)[0]}**: ${v.values.colors} colors, ${v.values.radii} corner radii, ${v.values.shadows} shadows, ${v.values.fonts} font families ([sheet](${v.file}))\n`;
+    if (inventory.colorClusters?.length) {
+      md += `\nAll sources together, clustered by hue:\n\n`;
+      for (const k of inventory.colorClusters)
+        md += `- **${k.name}** (${k.colors.length}): ${k.colors.map((x) => `\`${x.hex}\``).join(", ")}${k.nearDuplicates.length ? `; near-duplicates: ${k.nearDuplicates.map(([a, b]) => `${a} & ${b}`).join(", ")}` : ""}\n`;
+    }
     continue;
   }
   if (!c.variants.length) {

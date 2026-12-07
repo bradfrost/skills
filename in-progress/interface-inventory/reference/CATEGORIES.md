@@ -17,7 +17,10 @@ Every category answers the same three questions:
 Interaction states (hover, focus, active, disabled, loading) show up in two
 places: capture a state inside its own category when it's visible on the page
 (a disabled button is a button variant), and use **States & Focus** for the
-states you have to *do* something to see.
+states you have to *do* something to see. On the board, a component's focus
+state sits with that component (a button's focus ring in Buttons), and
+States & Focus keeps the global picture: the most common focus treatment
+and anything that doesn't belong to one component.
 
 ---
 
