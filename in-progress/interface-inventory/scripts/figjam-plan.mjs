@@ -113,7 +113,7 @@ const INFO_W = 600;             // right-hand column: the variant's details
 const PREVIEW_W = INNER - ROW_PAD * 2 - ROW_GAP - INFO_W; // left-hand column
 const PREVIEW_MAX_H = 700;
 const GLANCE_MAX_W = 860, GLANCE_MAX_H = 480;
-const CHUNK_BYTES = 38000;      // data per script, leaving room for the helpers
+const CHUNK_BYTES = 24000;      // data bytes per script; helpers add ~8KB and use_figma caps a call near 50KB
 
 // ---------- subcategories ----------
 const catalog = JSON.parse(await readFile(path.join(HERE, "categories.json"), "utf8")).categories;
@@ -440,6 +440,10 @@ for (const r of glance.findAll((n) => n.type === 'RECTANGLE' && n.name.startsWit
   if (!fill) { empty.push(r.name); continue; }
   r.fills = [fill]; r.strokes = []; copied++;
 }
+// The dashed outline only marks an empty frame; drop it once the image is in.
+for (const r of main.findAll((n) => n.type === 'RECTANGLE' && n.name.startsWith('img:'))) {
+  if (r.fills.some((f) => f.type === 'IMAGE')) r.strokes = [];
+}
 return { copied, empty };
 `;
 
@@ -465,14 +469,14 @@ for (const s of shown) {
       const take = [];
       while (i < items.length) {
         const trial = g.rows ? { ...g, rows: [...take, items[i]] } : g;
-        if (take.length && JSON.stringify({ ...cur, groups: [...cur.groups, trial] }).length > CHUNK_BYTES) break;
+        if (take.length && Buffer.byteLength(JSON.stringify({ ...cur, groups: [...cur.groups, trial] })) > CHUNK_BYTES) break;
         take.push(items[i++]);
         if (!g.rows) break;
       }
       const piece = g.rows ? { ...g, rows: take, cont: start > 0 } : g;
-      if (cur.groups.length && JSON.stringify({ ...cur, groups: [...cur.groups, piece] }).length > CHUNK_BYTES) flush();
+      if (cur.groups.length && Buffer.byteLength(JSON.stringify({ ...cur, groups: [...cur.groups, piece] })) > CHUNK_BYTES) flush();
       cur.groups.push(piece);
-      if (JSON.stringify(cur).length > CHUNK_BYTES) flush();
+      if (Buffer.byteLength(JSON.stringify(cur)) > CHUNK_BYTES) flush();
     }
   }
   if (cur.groups.length || cur.first) flush();
@@ -483,14 +487,14 @@ await mkdir(outDir, { recursive: true });
 const { readdir, unlink } = await import("node:fs/promises");
 for (const f of await readdir(outDir)) if (f.endsWith(".js")) await unlink(path.join(outDir, f));
 const files = [];
-const write = async (name, body) => { await writeFile(path.join(outDir, name), PRELUDE + body); files.push([name, (PRELUDE + body).length]); };
+const write = async (name, body) => { await writeFile(path.join(outDir, name), PRELUDE + body); files.push([name, Buffer.byteLength(PRELUDE + body)]); };
 await write("00-start.js", START.replace("DATA_JSON", JSON.stringify(startData)));
 let n = 1;
 for (const p of parts) await write(`${String(n++).padStart(2, "0")}-${p.name.replace(/^\d+ · /, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.js`, `const PART = ${JSON.stringify([p])};\n${BUILD}`);
 await write(`${String(n).padStart(2, "0")}-layout.js`, LAYOUT.replace("ORDER_JSON", JSON.stringify(uploads.map((u) => u.name))));
 await write("zz-mirror.js", MIRROR);
 await writeFile(path.join(outDir, "uploads.json"), JSON.stringify(uploads.map((u) => u.file), null, 1));
-const big = files.filter(([, len]) => len > 49000);
+const big = files.filter(([, len]) => len > 45000);
 console.log(`FigJam plan: ${shown.length} sections, ${uploads.length} screenshots, ${files.length} scripts in ${outDir}`);
 console.log(`Run in order: ${files.map(([f]) => f).join(", ")} (zz-mirror.js after the upload)`);
 if (big.length) console.warn(`WARNING: over 49 KB: ${big.map(([f, l]) => `${f} (${Math.round(l / 1024)} KB)`).join(", ")}`);
