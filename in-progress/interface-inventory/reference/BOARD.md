@@ -36,15 +36,18 @@ The board has two pages:
     this inventory" list that links every page and story the capture looked
     at, grouped by source.
   - **One section per category,** with its description and counts.
-  - **Subcategories inside each category,** so checkboxes sit with
-    checkboxes and text fields sit with text fields, the way a good
-    Storybook groups its stories. The rules live in `categories.json` under
-    `subcategories`; anything they don't catch lands in "Other".
-  - **A table for every subcategory:** the preview in the left column, and
-    everything else in the right one (where it was found and how often, its
-    class names as code, the properties that make it distinct, every font
-    property for typography, and a link to the page it came from). Keeping
-    the preview and the info apart is what makes it scannable.
+  - **Subcategories as columns.** Categories stack top to bottom, and
+    inside each one the subcategories sit side by side, so checkboxes get
+    a column and text fields get a column, the way a good Storybook groups
+    its stories. Read across to compare subcategories; read down a column
+    to see every variant of one thing. The rules live in `categories.json`
+    under `subcategories`; anything they don't catch lands in "Other".
+  - **A card for every variant,** with the screenshot on top and the
+    details underneath: where it was found and how often, its class names
+    as code, the properties that make it distinct (every font property, for
+    typography), and a link to the page it came from. Each column is as
+    wide as its widest screenshot (within limits), and the image keeps every
+    captured pixel, so zooming in stays sharp.
   - **Color & Style as real swatches,** not pictures of swatches: every
     color from every source in one place, clustered by hue (neutrals first,
     sorted light to dark), with use counts, the sources that use it, and
@@ -54,8 +57,8 @@ The board has two pages:
     in Buttons and a field's in Forms; States & Focus keeps the most common
     focus treatment across everything, plus any focus states that don't
     belong to a component.
-- **At a glance,** the same categories and subcategories with nothing but
-  the previews. No labels, no specs, no code. It's there for the gut
+- **At a glance,** the same categories and subcategory columns with nothing
+  but the previews. No labels, no specs, no code. It's there for the gut
   reaction ("we have HOW many text fields?!"), which is usually where the
   best conversations start.
 
@@ -103,7 +106,7 @@ can't, you have two choices:
 ### 4. Check it
 
 Take a screenshot of both pages and look at them. Every section should have
-its description, every table row should have its info, the At a glance page
+its description, every card should have its info, the At a glance page
 should match the Inventory page image for image, and nothing should
 overlap. Then share the link.
 

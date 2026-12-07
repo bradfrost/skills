@@ -108,11 +108,12 @@ const where = (v) => Object.entries(v.sources).map(([s, n]) => `${s} ×${n}`).jo
 // ---------- layout constants ----------
 const W = 1920;                 // section width
 const INNER = W - 128;          // content width inside a section
-const ROW_PAD = 24, ROW_GAP = 40;
-const INFO_W = 600;             // right-hand column: the variant's details
-const PREVIEW_W = INNER - ROW_PAD * 2 - ROW_GAP - INFO_W; // left-hand column
+// Subcategories sit side by side as columns. Each column is as wide as its
+// widest screenshot (within limits), so a column of checkboxes stays narrow
+// and a column of page headers gets room to stay sharp.
+const CARD_PAD = 20;
+const COL_MIN = 440, COL_MAX = 760; // the image fill keeps every captured pixel, so zooming in stays sharp
 const PREVIEW_MAX_H = 700;
-const GLANCE_MAX_W = 860, GLANCE_MAX_H = 480;
 const CHUNK_BYTES = 24000;      // data bytes per script; helpers add ~8KB and use_figma caps a call near 50KB
 
 // ---------- subcategories ----------
@@ -163,7 +164,6 @@ async function row(catId, v, specKeys) {
   if (!buf) return null;
   const [pw, ph] = pngSize(buf);
   if (pw <= 16 && ph <= 16) return null; // hidden elements come out as blank specks
-  const fit = (mw, mh) => { const s = Math.min(1, mw / pw, mh / ph); return [Math.max(8, Math.round(pw * s)), Math.max(8, Math.round(ph * s))]; };
   const id = `${catId}--${String(v.n).padStart(2, "0")}`;
   await mkdir(path.join(DIR, "figjam", "img"), { recursive: true });
   const rel = path.join("figjam", "img", `${id}.png`);
@@ -172,8 +172,7 @@ async function row(catId, v, specKeys) {
   const first = v.firstSeen || {};
   return {
     id,
-    img: fit(PREVIEW_W, PREVIEW_MAX_H),
-    glance: fit(GLANCE_MAX_W, GLANCE_MAX_H),
+    nat: [pw, ph],
     title: `#${v.n} · ${where(v)}`,
     code: selector(v.example),
     specs: specLines(v.values, specKeys),
@@ -244,6 +243,19 @@ for (const [id, c] of Object.entries(cats)) {
     : `Nothing captured${c.hidden?.length ? `; ${c.hidden.length} candidates hidden behind interactions` : ""}. Worth a look by hand.`;
   sections.push(sec);
 }
+// Size each subcategory column to its widest screenshot, then fit every
+// screenshot in that column.
+for (const sec of sections)
+  for (const g of sec.groups) {
+    if (!g.rows) continue;
+    g.colW = Math.min(COL_MAX, Math.max(COL_MIN, Math.max(...g.rows.map((r) => r.nat[0])) + CARD_PAD * 2));
+    const mw = g.colW - CARD_PAD * 2;
+    for (const r of g.rows) {
+      const [pw, ph] = r.nat; const k = Math.min(1, mw / pw, PREVIEW_MAX_H / ph);
+      r.img = [Math.max(8, Math.round(pw * k)), Math.max(8, Math.round(ph * k))];
+      delete r.nat;
+    }
+  }
 // A category with nothing in it adds noise to a focused pass; keep empty
 // sections only when every category was in scope.
 const focused = Object.keys(cats).length < catalog.length;
@@ -261,7 +273,7 @@ const sourceNames = inventory.sources.map((s) => s.name).join(", ");
 // ---------- the scripts ----------
 const PRELUDE = `const h = (r, g, b) => ({ r: r / 255, g: g / 255, b: b / 255 });
 const INK = h(0x1e, 0x1e, 0x1e), MUTED = h(0x55, 0x5a, 0x64), LINK = h(0x0b, 0x57, 0xd0), CHIP = h(0xee, 0xee, 0xf2), CODE = h(0x6b, 0x21, 0xa8), WHITE = h(0xff, 0xff, 0xff), LINE = h(0xd8, 0xd8, 0xde);
-const W = ${W}, INNER = ${INNER}, INFO_W = ${INFO_W}, PREVIEW_W = ${PREVIEW_W}, ROW_PAD = ${ROW_PAD}, ROW_GAP = ${ROW_GAP};
+const W = ${W}, INNER = ${INNER}, CARD_PAD = ${CARD_PAD};
 await Promise.all([{ family: 'Inter', style: 'Medium' }, { family: 'Inter', style: 'Bold' }].map((f) => figma.loadFontAsync(f)));
 let MONO = null;
 for (const f of [{ family: 'Roboto Mono', style: 'Regular' }, { family: 'Source Code Pro', style: 'Regular' }, { family: 'Courier New', style: 'Regular' }]) {
@@ -315,7 +327,7 @@ function sectionCol(page, s, intro) {
   if (sec) return sec.findChild((n) => n.name === 'col');
   sec = figma.createSection(); sec.name = s.name; page.appendChild(sec);
   sec.fills = [{ type: 'SOLID', color: h(0xF7, 0xF8, 0xFA) }];
-  const col = stack('VERTICAL', 32, { width: INNER, name: 'col' }); sec.appendChild(col); col.x = 64; col.y = 64;
+  const col = stack('VERTICAL', 32, { name: 'col' }); sec.appendChild(col); col.x = 64; col.y = 64;
   add(col, txt(s.title, { size: 96, bold: true }));
   if (intro) {
     add(col, txt(s.stats, { size: 32, bold: true, width: INNER }), true);
@@ -325,6 +337,17 @@ function sectionCol(page, s, intro) {
   }
   return col;
 }
+// Finds (or makes) a subcategory's column inside a section's column row.
+function subCol(col, g, label) {
+  let row = col.findChild((n) => n.name === 'subcols');
+  if (!row) { row = add(col, stack('HORIZONTAL', 48, { name: 'subcols' })); row.counterAxisAlignItems = 'MIN'; }
+  let c = row.findChild((n) => n.name === 'sub:' + g.label);
+  if (!c) {
+    c = add(row, stack('VERTICAL', 24, { width: g.colW, name: 'sub:' + g.label }), true);
+    add(c, txt(label, { size: 36, bold: true, width: g.colW }), true);
+  }
+  return c;
+}
 `;
 
 const BUILD = `
@@ -333,7 +356,7 @@ for (const s of PART) {
   const col = sectionCol(main, s, s.first);
   const gcol = s.groups.some((g) => g.rows) ? sectionCol(glance, s, false) : null;
   for (const g of s.groups) {
-    if (!g.cont) add(col, txt(g.label, { size: 44, bold: true }));
+    if (!g.rows && !g.cont) add(col, txt(g.label, { size: 44, bold: true }));
     if (g.note) add(col, chip(g.note, INNER), true);
     if (g.swatches || g.table) {
       const grid = add(col, stack('HORIZONTAL', 48, { wrap: true, width: INNER }), true);
@@ -354,30 +377,22 @@ for (const s of PART) {
       }
     }
     if (g.rows) {
-      // A table: preview on the left, details on the right.
-      const table = add(col, stack('VERTICAL', 0, { width: INNER, fill: WHITE, radius: 12 }), true);
-      if (!g.cont) {
-        const head = add(table, stack('HORIZONTAL', ROW_GAP, { pad: ROW_PAD, width: INNER }), true);
-        head.paddingTop = head.paddingBottom = 14;
-        add(head, txt('Preview', { size: 16, bold: true, color: MUTED, width: PREVIEW_W }), true);
-        add(head, txt('Where, what, and why it\\'s distinct', { size: 16, bold: true, color: MUTED, width: INFO_W }), true);
-      }
+      // A column per subcategory: each card is the screenshot with its details underneath.
+      const sc = subCol(col, g, g.label);
+      const iw = g.colW - CARD_PAD * 2;
       for (const r of g.rows) {
-        const tr = add(table, stack('HORIZONTAL', ROW_GAP, { pad: ROW_PAD, width: INNER }), true);
-        tr.strokes = [{ type: 'SOLID', color: LINE }]; tr.strokeTopWeight = 1; tr.strokeBottomWeight = 0; tr.strokeLeftWeight = 0; tr.strokeRightWeight = 0;
-        const cell = add(tr, stack('VERTICAL', 0, { width: PREVIEW_W }), true);
-        cell.appendChild(shot('img:' + r.id, r.img[0], r.img[1]));
-        const info = add(tr, stack('VERTICAL', 10, { width: INFO_W }), true);
-        add(info, txt(r.title, { size: 18, bold: true, width: INFO_W }), true);
-        if (r.code) add(info, chip(r.code, INFO_W), true);
-        if (r.specs.length) add(info, txt(r.specs.join('\\n'), { size: 14, mono: true, color: MUTED, width: INFO_W }), true);
-        if (r.timing) add(info, txt('Frame timing ' + r.timing, { size: 13, color: MUTED, width: INFO_W }), true);
-        if (r.link) add(info, txt('Found on ' + r.link.label + (r.link.local ? '  (local)' : ''), { size: 14, mono: true, url: r.link.url, width: INFO_W }), true);
+        const card = add(sc, stack('VERTICAL', 12, { pad: CARD_PAD, width: g.colW, fill: WHITE, radius: 12 }), true);
+        card.appendChild(shot('img:' + r.id, r.img[0], r.img[1]));
+        add(card, txt(r.title, { size: 18, bold: true, width: iw }), true);
+        if (r.code) add(card, chip(r.code, iw), true);
+        if (r.specs.length) add(card, txt(r.specs.join('\\n'), { size: 14, mono: true, color: MUTED, width: iw }), true);
+        if (r.timing) add(card, txt('Frame timing ' + r.timing, { size: 13, color: MUTED, width: iw }), true);
+        if (r.link) add(card, txt('Found on ' + r.link.label + (r.link.local ? '  (local)' : ''), { size: 14, mono: true, url: r.link.url, width: iw }), true);
       }
-      // At a glance: the same screenshots, no words.
-      if (!g.cont) add(gcol, txt(g.label.replace(/ \\(\\d+\\)$/, ''), { size: 32, bold: true, color: MUTED }));
-      const grid = add(gcol, stack('HORIZONTAL', 32, { wrap: true, width: INNER }), true);
-      for (const r of g.rows) grid.appendChild(shot('glance:' + r.id, r.glance[0], r.glance[1]));
+      // At a glance: the same columns and screenshots, no words beyond the column name.
+      const gc = subCol(gcol, g, g.label.replace(/ \\(\\d+\\)$/, ''));
+      gc.itemSpacing = 32;
+      for (const r of g.rows) gc.appendChild(shot('glance:' + r.id, r.img[0], r.img[1]));
     }
   }
 }
@@ -386,15 +401,15 @@ return { built: PART.map((s) => s.name) };
 
 const LAYOUT = `
 const { main, glance } = await pages();
-const COLS = 6, GAP = 160;
+const GAP = 160;
+// Categories stack top to bottom; each one is as wide as its row of subcategory columns.
 function arrange(page, top) {
   const secs = page.children.filter((n) => n.type === 'SECTION' && n.name !== 'Start here' && n.findChild((c) => c.name === 'col'))
     .sort((a, b) => a.name.localeCompare(b.name));
-  for (const s of secs) s.resizeWithoutConstraints(W, Math.max(900, s.findChild((c) => c.name === 'col').height + 128));
-  for (let i = 0; i < secs.length; i += COLS) {
-    const row = secs.slice(i, i + COLS); const rh = Math.max(...row.map((s) => s.height));
-    row.forEach((s, j) => { s.x = j * (W + GAP); s.y = top; s.resizeWithoutConstraints(W, rh); });
-    top += rh + GAP;
+  for (const s of secs) {
+    const col = s.findChild((c) => c.name === 'col');
+    s.resizeWithoutConstraints(Math.max(W, col.width + 128), Math.max(600, col.height + 128));
+    s.x = 0; s.y = top; top += s.height + GAP;
   }
   return secs.length;
 }
@@ -414,7 +429,7 @@ const D = DATA_JSON;
 const old = main.findChild((n) => n.name === 'Start here'); if (old) old.remove();
 const head = figma.createSection(); head.name = 'Start here'; main.appendChild(head); head.x = 0; head.y = 0;
 head.fills = [{ type: 'SOLID', color: WHITE }];
-const hw = Math.max(1, Math.min(D.count, 6)) * (W + 160) - 160;
+const hw = 3 * W;
 const hc = stack('VERTICAL', 40, { width: hw - 192 }); head.appendChild(hc); hc.x = 96; hc.y = 96;
 add(hc, txt(D.title, { size: 160, bold: true }));
 add(hc, txt(D.intro, { size: 40, width: Math.min(4000, hw - 192) }), true);
@@ -450,7 +465,7 @@ return { copied, empty };
 const startData = {
   count: shown.length,
   title: TITLE,
-  intro: `${inventory.pages.length} pages and stories from ${sourceNames}, captured ${inventory.generated.slice(0, 10)}. One screenshot per distinct variant, grouped into subcategories. Each row shows the screenshot on the left; on the right, where it was found and how often, its class names, the properties that make it distinct, and a link to the page it came from. The "At a glance" page shows the same screenshots with no words at all, for a gut reaction. Use Keep, Merge, Discuss, and Retire stickies to decide each pattern's fate, and write the names people use for each one next to it.`,
+  intro: `${inventory.pages.length} pages and stories from ${sourceNames}, captured ${inventory.generated.slice(0, 10)}. One screenshot per distinct variant. Categories stack top to bottom, and each category's subcategories sit side by side as columns. Under every screenshot: where it was found and how often, its class names, the properties that make it distinct, and a link to the page it came from. The "At a glance" page shows the same screenshots with no words at all, for a gut reaction. Use Keep, Merge, Discuss, and Retire stickies to decide each pattern's fate, and write the names people use for each one next to it.`,
   assetsNote: `Every page and story this inventory looked at.${anyLocal ? " Links marked (local) point at a server on the machine that ran the capture." : ""} Full-resolution screenshots, inventory.json, and the contact sheet live in the capture folder (${path.basename(DIR)}).`,
   assets,
 };
