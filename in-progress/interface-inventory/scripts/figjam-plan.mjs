@@ -6,29 +6,37 @@
 //     [--title "Interface Inventory: Acme"] \
 //     [--public-url "Marketing site=https://www.example.com"] [--embed]
 //
-// Writes <inventory>/figjam/00-board.js. Run it against a NEW FigJam file.
-// It builds:
-//   - a "Start here" header that links every page and story the inventory
-//     looked at (the assets behind the evaluation),
-//   - one section per category with its description and counts,
-//   - Color & Style as native swatches, clustered by hue across every source,
-//   - every other variant as a captioned card: where it was found, its class
-//     names as code, the properties that make it distinct (all of them, for
-//     typography), and a link to the page it came from,
-//   - focus states next to the component they belong to, with only the
-//     global focus ring and unclaimed focus states left in States & Focus.
-// It returns `frameIds`, one per screenshot, in the same order as
-// figjam/uploads.json. Fill them with the Figma MCP's upload_assets tool
-// (nodeIds = frameIds, scaleMode FIT) and POST each file to its URL.
+// Writes numbered scripts to <inventory>/figjam/. Run them IN ORDER against a
+// NEW FigJam file (each one stays under use_figma's 50 KB code limit):
+//   00-start.js         the "Start here" section, which links every page and
+//                       story the inventory looked at, plus an "At a glance"
+//                       page
+//   01-…NN-*.js         one or more scripts per category section
+//   NN-layout.js        sizes and arranges the sections, and returns
+//                       `frameIds` in the same order as figjam/uploads.json
+// Fill those frames with the Figma MCP's upload_assets tool (nodeIds =
+// frameIds, scaleMode FIT), POST each file to its URL, then run
+// zz-mirror.js, which copies every screenshot onto the "At a glance" page.
+//
+// The board has two pages:
+//   - Inventory: one section per category, split into subcategories (text
+//     fields, checkboxes, labels...). Each variant is a table row: the
+//     screenshot on the left; on the right, where it was found, its class
+//     names as code, the properties that make it distinct (every font
+//     property for typography), and a link to the page it came from. Colors
+//     are native swatches clustered by hue. Focus states sit with their
+//     component; States & Focus keeps the global picture.
+//   - At a glance: the same screenshots by category and subcategory with no
+//     text at all, for a gut reaction.
 //
 // Pages captured on localhost can't be opened by anyone else. Pass
 // --public-url "<source name>=<origin>" (or `publicUrl` on the source in the
 // capture config) to point a source's links at its public address.
 //
-// --embed also writes 01-images.js, 02-images.js... that carry the images
-// inside the scripts, for machines that can't reach Figma's upload URLs.
-// Every image travels through the agent's context that way, so keep it for
-// small inventories. See ../reference/BOARD.md.
+// --embed also writes images-01.js, images-02.js... that carry the images
+// inside the scripts, for machines that can't reach Figma's upload URLs. Run
+// them before zz-mirror.js. Every image travels through the agent's context
+// that way, so keep it for small inventories. See ../reference/BOARD.md.
 
 import { readFile, writeFile, mkdir, copyFile } from "node:fs/promises";
 import path from "node:path";
@@ -96,7 +104,51 @@ const selector = (ex) => {
   return `${ex.tag}${cls}${host}`;
 };
 const where = (v) => Object.entries(v.sources).map(([s, n]) => `${s} ×${n}`).join(", ");
-const MAX_W = 1792, MAX_H = 1100, MIN_CARD = 360;
+
+// ---------- layout constants ----------
+const W = 1920;                 // section width
+const INNER = W - 128;          // content width inside a section
+const ROW_PAD = 24, ROW_GAP = 40;
+const INFO_W = 600;             // right-hand column: the variant's details
+const PREVIEW_W = INNER - ROW_PAD * 2 - ROW_GAP - INFO_W; // left-hand column
+const PREVIEW_MAX_H = 700;
+const GLANCE_MAX_W = 860, GLANCE_MAX_H = 480;
+const CHUNK_BYTES = 38000;      // data per script, leaving room for the helpers
+
+// ---------- subcategories ----------
+const catalog = JSON.parse(await readFile(path.join(HERE, "categories.json"), "utf8")).categories;
+const subRules = Object.fromEntries(catalog.map((c) => [c.id, c.subcategories || []]));
+function subcategoryOf(catId, v) {
+  for (const rule of subRules[catId] || []) {
+    const [k, re] = Object.entries(rule.match)[0];
+    const val = k === "tag" ? v.example?.tag : v.values?.[k];
+    if (val !== undefined && new RegExp(re, "i").test(String(val))) return rule.name;
+  }
+  return (subRules[catId] || []).length ? "Other" : "Variants";
+}
+function groupBy(catId, variants) {
+  const order = [...(subRules[catId] || []).map((r) => r.name), "Other", "Variants"];
+  const groups = {};
+  for (const v of variants) (groups[subcategoryOf(catId, v)] ||= []).push(v);
+  return order.filter((n) => groups[n]).map((n) => ({ label: n, variants: groups[n] }));
+}
+
+// ---------- specs: the properties that make a variant distinct ----------
+function specLines(values, keys) {
+  const out = [];
+  const used = new Set();
+  for (const k of keys) {
+    if (used.has(k) || values?.[k] === undefined || values[k] === "") continue;
+    const m = k.match(/^border-top-(.+)$/);
+    const twin = m && `border-bottom-${m[1]}`;
+    if (twin && values[twin] !== undefined && String(values[twin]) === String(values[k])) {
+      out.push(`border-${m[1]}: ${values[k]}`);
+      used.add(twin);
+    } else out.push(`${friendly(k)}: ${String(values[k]).replace(/\s+/g, " ")}`);
+    used.add(k);
+  }
+  return out;
+}
 
 // ---------- build the plan ----------
 const cats = inventory.categories;
@@ -104,30 +156,27 @@ const inScope = new Set(Object.keys(cats));
 const focusVariants = cats["states-focus"]?.variants || [];
 const homeOf = (v) => (v.values?.component && inScope.has(v.values.component) && v.values.component !== "states-focus" ? v.values.component : "");
 
-const uploads = []; // {file, name}
-async function card(catId, v, specKeys) {
+const uploads = []; // {file, name, b64}
+async function row(catId, v, specKeys) {
   if (!v.file) return null;
   const buf = await readFile(path.join(DIR, v.file)).catch(() => null);
   if (!buf) return null;
   const [pw, ph] = pngSize(buf);
-  // One board unit per captured pixel: 2x captures show at twice their CSS size,
-  // which keeps small things legible and everything crisp.
-  const s = Math.min(1, MAX_W / pw, MAX_H / ph);
-  const w = Math.max(8, Math.round(pw * s)), h = Math.max(8, Math.round(ph * s));
-  const name = `img:${catId}--${String(v.n).padStart(2, "0")}`;
+  if (pw <= 16 && ph <= 16) return null; // hidden elements come out as blank specks
+  const fit = (mw, mh) => { const s = Math.min(1, mw / pw, mh / ph); return [Math.max(8, Math.round(pw * s)), Math.max(8, Math.round(ph * s))]; };
+  const id = `${catId}--${String(v.n).padStart(2, "0")}`;
   await mkdir(path.join(DIR, "figjam", "img"), { recursive: true });
-  const rel = path.join("figjam", "img", `${catId}--${String(v.n).padStart(2, "0")}.png`);
+  const rel = path.join("figjam", "img", `${id}.png`);
   await copyFile(path.join(DIR, v.file), path.join(DIR, rel));
-  uploads.push({ file: rel, name, b64: EMBED ? buf.toString("base64") : null });
-  const specs = specKeys
-    .filter((k) => v.values?.[k] !== undefined && v.values[k] !== "")
-    .map((k) => `${friendly(k)}: ${String(v.values[k]).replace(/\s+/g, " ")}`);
+  uploads.push({ file: rel, name: `img:${id}`, b64: EMBED ? buf.toString("base64") : null });
   const first = v.firstSeen || {};
   return {
-    img: { w, h, name },
+    id,
+    img: fit(PREVIEW_W, PREVIEW_MAX_H),
+    glance: fit(GLANCE_MAX_W, GLANCE_MAX_H),
     title: `#${v.n} · ${where(v)}`,
     code: selector(v.example),
-    specs,
+    specs: specLines(v.values, specKeys),
     link: link(first.source, first.url || v.urls?.[0], first.page),
     timing: v.frameTiming || null,
   };
@@ -135,6 +184,7 @@ async function card(catId, v, specKeys) {
 
 const TYPE_PROPS = ["font-family", "font-size", "font-weight", "line-height", "letter-spacing", "font-style", "text-transform", "color"];
 const FOCUS_SKIP = new Set(["kind", "component"]);
+const focusKeys = (v) => Object.keys(v.values).filter((k) => !FOCUS_SKIP.has(k));
 const sections = [];
 for (const [id, c] of Object.entries(cats)) {
   const sec = { id, title: c.name, desc: describe[id] || {}, groups: [] };
@@ -142,17 +192,16 @@ for (const [id, c] of Object.entries(cats)) {
     const clusters = inventory.colorClusters || [];
     const total = clusters.reduce((n, k) => n + k.colors.length, 0);
     sec.stats = `${total} distinct colors across ${inventory.sources.length} sources, clustered by hue`;
-    const abbrev = Object.fromEntries(inventory.sources.map((s) => [s.name, s.name]));
     for (const k of clusters)
       sec.groups.push({
         label: `${k.name} (${k.colors.length})`,
         note: k.nearDuplicates.length ? `Near-duplicates: ${k.nearDuplicates.map(([a, b]) => `${a} & ${b}`).join(", ")}` : "",
-        swatches: k.colors.map((x) => ({ hex: x.hex, rgba: x.css, uses: x.uses, sources: Object.keys(x.sources).map((s) => abbrev[s]) })),
+        swatches: k.colors.map((x) => ({ hex: x.hex, rgba: x.css, uses: x.uses, sources: Object.keys(x.sources) })),
       });
     const top = (bag, n) => Object.entries(bag).sort((a, b) => b[1] - a[1]).slice(0, n);
     sec.groups.push({
       label: "Radii, shadows, and font families by source",
-      table: Object.entries(inventory.palette).map(([s, p]) => ({
+      table: Object.entries(inventory.palette || {}).map(([s, p]) => ({
         source: s,
         lines: [
           `colors: ${Object.keys(p.colors).length}`,
@@ -166,46 +215,40 @@ for (const [id, c] of Object.entries(cats)) {
     continue;
   }
   if (id === "states-focus") {
-    const all = focusVariants;
-    const instances = all.reduce((n, v) => n + v.instances, 0);
-    const homed = all.filter(homeOf);
+    const instances = focusVariants.reduce((n, v) => n + v.instances, 0);
+    const homed = focusVariants.filter(homeOf);
     const homes = [...new Set(homed.map(homeOf))].map((h) => cats[h].name);
-    sec.stats = `${all.length} focus treatments from ${instances} focusable elements${homed.length ? `; ${homed.length} shown with their components (${homes.join(", ")})` : ""}`;
-    const ring = [...all].sort((a, b) => b.instances - a.instances)[0];
-    if (ring) {
-      const vals = Object.entries(ring.values).filter(([k]) => !FOCUS_SKIP.has(k)).map(([k, v]) => `${k}: ${v}`).join("; ");
-      sec.notes = [`Most common focus treatment: ${vals}. Seen on ${ring.instances} of ${instances} focusable elements, in ${Object.keys(ring.sources).length} of ${inventory.sources.length} sources.`];
-    }
-    const rest = all.filter((v) => !homeOf(v));
-    const items = [];
-    for (const v of rest) {
-      const it = await card(id, v, Object.keys(v.values).filter((k) => !FOCUS_SKIP.has(k)));
-      if (it) items.push(it);
-    }
-    if (items.length) sec.groups.push({ label: "Not tied to a component", items });
+    sec.stats = `${focusVariants.length} focus treatments from ${instances} focusable elements${homed.length ? `; ${homed.length} shown with their components (${homes.join(", ")})` : ""}`;
+    const ring = [...focusVariants].sort((a, b) => b.instances - a.instances)[0];
+    if (ring)
+      sec.notes = [`Most common focus treatment: ${specLines(ring.values, focusKeys(ring)).join("; ")}. Seen on ${ring.instances} of ${instances} focusable elements, in ${Object.keys(ring.sources).length} of ${inventory.sources.length} sources.`];
+    const rows = [];
+    for (const v of focusVariants.filter((f) => !homeOf(f))) { const r = await row(id, v, focusKeys(v)); if (r) rows.push(r); }
+    if (rows.length) sec.groups.push({ label: "Not tied to a component", rows });
     sections.push(sec);
     continue;
   }
   const keys = id === "typography" ? TYPE_PROPS : varying(c.variants);
   const extra = id === "motion" ? ["property", "duration", "easing", "delay", "name", "iterations"] : [];
-  const items = [];
-  for (const v of c.variants) {
-    const it = await card(id, v, [...new Set([...keys, ...extra])]);
-    if (it) items.push(it);
+  for (const g of groupBy(id, c.variants)) {
+    const rows = [];
+    for (const v of g.variants) { const r = await row(id, v, [...new Set([...keys, ...extra])]); if (r) rows.push(r); }
+    if (rows.length) sec.groups.push({ label: `${g.label} (${rows.length})`, rows });
   }
+  const focus = [];
+  for (const v of focusVariants.filter((f) => homeOf(f) === id)) { const r = await row("states-focus", v, focusKeys(v)); if (r) focus.push(r); }
+  if (focus.length) sec.groups.push({ label: `Focus states (${focus.length})`, rows: focus });
   const shared = c.variants.filter((v) => Object.keys(v.sources).length > 1).length;
   sec.stats = c.variants.length
-    ? `${c.variants.length} distinct variant${c.variants.length === 1 ? "" : "s"} from ${c.instances} instance${c.instances === 1 ? "" : "s"}; ${shared} appear in more than one source${c.truncated ? " (capped)" : ""}${c.hidden?.length ? `; ${c.hidden.length} more hidden behind interactions` : ""}`
+    ? `${c.variants.length} distinct variant${c.variants.length === 1 ? "" : "s"} from ${c.instances} instance${c.instances === 1 ? "" : "s"}; ${shared} appear in more than one source${c.truncated ? " (capped; raise maxVariants)" : ""}${c.hidden?.length ? `; ${c.hidden.length} more hidden behind interactions` : ""}`
     : `Nothing captured${c.hidden?.length ? `; ${c.hidden.length} candidates hidden behind interactions` : ""}. Worth a look by hand.`;
-  if (items.length) sec.groups.push({ label: id === "motion" ? "Frame strips (slowed down to capture)" : "Variants", items });
-  const focus = [];
-  for (const v of focusVariants.filter((f) => homeOf(f) === id)) {
-    const it = await card("states-focus", v, Object.keys(v.values).filter((k) => !FOCUS_SKIP.has(k)));
-    if (it) focus.push(it);
-  }
-  if (focus.length) sec.groups.push({ label: "Focus states", items: focus });
   sections.push(sec);
 }
+// A category with nothing in it adds noise to a focused pass; keep empty
+// sections only when every category was in scope.
+const focused = Object.keys(cats).length < catalog.length;
+const shown = sections.filter((s) => !focused || s.groups.length || s.id === "states-focus");
+shown.forEach((s, i) => (s.name = `${String(i + 1).padStart(2, "0")} · ${s.title}`));
 
 // ---------- assets used ----------
 const assets = inventory.sources.map((s) => {
@@ -213,21 +256,12 @@ const assets = inventory.sources.map((s) => {
   return { source: s.name, public: publicUrl[s.name] || "", pages: pages.map((p) => link(s.name, p.url, p.page)) };
 });
 const anyLocal = assets.some((a) => a.pages.some((p) => p.local));
+const sourceNames = inventory.sources.map((s) => s.name).join(", ");
 
-// ---------- the board script ----------
-const W = 1920;
-const sources = inventory.sources.map((s) => s.name).join(", ");
-const DATA = {
-  W, COLS: 6, GAP: 160,
-  title: TITLE,
-  intro: `${inventory.pages.length} pages and stories from ${sources}, captured ${inventory.generated.slice(0, 10)}. One screenshot per distinct variant. Each card says where it was found and how often, shows its class names, lists the properties that make it distinct, and links the page it came from. Use Keep, Merge, Discuss, and Retire stickies to decide each pattern's fate, and write the names people use for each one next to it.`,
-  assetsNote: `Every page and story this inventory looked at.${anyLocal ? " Links marked (local) point at a server on the machine that ran the capture." : ""} Full-resolution screenshots, inventory.json, and the contact sheet live in the capture folder (${path.basename(DIR)}).`,
-  assets,
-  sections: sections.map((s, i) => ({ ...s, name: `${String(i + 1).padStart(2, "0")} · ${s.title}` })),
-};
-
+// ---------- the scripts ----------
 const PRELUDE = `const h = (r, g, b) => ({ r: r / 255, g: g / 255, b: b / 255 });
-const INK = h(0x1e, 0x1e, 0x1e), MUTED = h(0x55, 0x5a, 0x64), LINK = h(0x0b, 0x57, 0xd0), CHIP = h(0xee, 0xee, 0xf2), CODE = h(0x6b, 0x21, 0xa8);
+const INK = h(0x1e, 0x1e, 0x1e), MUTED = h(0x55, 0x5a, 0x64), LINK = h(0x0b, 0x57, 0xd0), CHIP = h(0xee, 0xee, 0xf2), CODE = h(0x6b, 0x21, 0xa8), WHITE = h(0xff, 0xff, 0xff), LINE = h(0xd8, 0xd8, 0xde);
+const W = ${W}, INNER = ${INNER}, INFO_W = ${INFO_W}, PREVIEW_W = ${PREVIEW_W}, ROW_PAD = ${ROW_PAD}, ROW_GAP = ${ROW_GAP};
 await Promise.all([{ family: 'Inter', style: 'Medium' }, { family: 'Inter', style: 'Bold' }].map((f) => figma.loadFontAsync(f)));
 let MONO = null;
 for (const f of [{ family: 'Roboto Mono', style: 'Regular' }, { family: 'Source Code Pro', style: 'Regular' }, { family: 'Courier New', style: 'Regular' }]) {
@@ -243,8 +277,9 @@ function txt(chars, { size = 18, bold = false, mono = false, color = INK, width 
   if (width) { t.textAutoResize = 'HEIGHT'; t.resize(width, t.height); }
   return t;
 }
-function stack(dir, gap, { pad = 0, fill = null, radius = 0, wrap = false, width = null } = {}) {
+function stack(dir, gap, { pad = 0, fill = null, radius = 0, wrap = false, width = null, name = null } = {}) {
   const f = figma.createFrame();
+  if (name) f.name = name;
   f.layoutMode = dir; f.itemSpacing = gap; f.counterAxisSpacing = gap;
   f.paddingTop = f.paddingBottom = f.paddingLeft = f.paddingRight = pad;
   f.fills = fill ? [{ type: 'SOLID', color: fill }] : []; f.cornerRadius = radius; f.clipsContent = false;
@@ -260,14 +295,126 @@ function chip(chars, width) {
   add(c, txt(chars, { size: 14, mono: true, color: CODE, width: width - 20 }), true);
   return c;
 }
+function shot(name, w, hgt) {
+  const r = figma.createRectangle(); r.resize(w, hgt); r.name = name;
+  r.fills = [{ type: 'SOLID', color: WHITE }];
+  r.strokes = [{ type: 'SOLID', color: h(0xC4, 0xC4, 0xCC) }]; r.dashPattern = [6, 6];
+  return r;
+}
+async function pages() {
+  const main = figma.root.children[0];
+  let glance = figma.root.children.find((p) => p.name === 'At a glance');
+  if (!glance) { glance = figma.createPage(); glance.name = 'At a glance'; }
+  if (main.name !== 'Inventory') main.name = 'Inventory';
+  await main.loadAsync(); await glance.loadAsync();
+  return { main, glance };
+}
+// Finds a category's section (or makes it) on a page, and returns its column.
+function sectionCol(page, s, intro) {
+  let sec = page.findChild((n) => n.type === 'SECTION' && n.name === s.name);
+  if (sec) return sec.findChild((n) => n.name === 'col');
+  sec = figma.createSection(); sec.name = s.name; page.appendChild(sec);
+  sec.fills = [{ type: 'SOLID', color: h(0xF7, 0xF8, 0xFA) }];
+  const col = stack('VERTICAL', 32, { width: INNER, name: 'col' }); sec.appendChild(col); col.x = 64; col.y = 64;
+  add(col, txt(s.title, { size: 96, bold: true }));
+  if (intro) {
+    add(col, txt(s.stats, { size: 32, bold: true, width: INNER }), true);
+    const d = [s.desc.what && "What's in it: " + s.desc.what, s.desc.variant && 'New variant when: ' + s.desc.variant].filter(Boolean).join('\\n');
+    if (d) add(col, txt(d, { size: 24, color: MUTED, width: INNER }), true);
+    for (const n of s.notes || []) add(col, chip(n, INNER), true);
+  }
+  return col;
+}
 `;
 
-const BOARD = `${PRELUDE}
-const D = ${JSON.stringify(DATA)};
-const frameIds = {};
-const head = figma.createSection(); head.name = 'Start here'; head.x = 0; head.y = 0;
-head.fills = [{ type: 'SOLID', color: h(0xFF, 0xFF, 0xFF) }];
-const hw = Math.min(D.sections.length, D.COLS) * (D.W + D.GAP) - D.GAP;
+const BUILD = `
+const { main, glance } = await pages();
+for (const s of PART) {
+  const col = sectionCol(main, s, s.first);
+  const gcol = s.groups.some((g) => g.rows) ? sectionCol(glance, s, false) : null;
+  for (const g of s.groups) {
+    if (!g.cont) add(col, txt(g.label, { size: 44, bold: true }));
+    if (g.note) add(col, chip(g.note, INNER), true);
+    if (g.swatches || g.table) {
+      const grid = add(col, stack('HORIZONTAL', 48, { wrap: true, width: INNER }), true);
+      for (const sw of g.swatches || []) {
+        const c = add(grid, stack('VERTICAL', 6, { width: 200 }), true);
+        const r = figma.createRectangle(); r.resize(200, 120); r.cornerRadius = 8;
+        const m = sw.rgba.match(/[\\d.]+/g).map(Number);
+        r.fills = [{ type: 'SOLID', color: h(m[0], m[1], m[2]), opacity: m[3] ?? 1 }];
+        r.strokes = [{ type: 'SOLID', color: LINE }]; c.appendChild(r);
+        add(c, txt(sw.hex, { size: 18, mono: true }));
+        add(c, txt(sw.uses + ' uses', { size: 14, color: MUTED }));
+        add(c, txt(sw.sources.join(', '), { size: 14, color: MUTED, width: 200 }), true);
+      }
+      for (const t of g.table || []) {
+        const c = add(grid, stack('VERTICAL', 8, { width: 860, pad: 20, fill: WHITE, radius: 12 }), true);
+        add(c, txt(t.source, { size: 22, bold: true }));
+        for (const l of t.lines) add(c, txt(l, { size: 15, mono: true, width: 820 }), true);
+      }
+    }
+    if (g.rows) {
+      // A table: preview on the left, details on the right.
+      const table = add(col, stack('VERTICAL', 0, { width: INNER, fill: WHITE, radius: 12 }), true);
+      if (!g.cont) {
+        const head = add(table, stack('HORIZONTAL', ROW_GAP, { pad: ROW_PAD, width: INNER }), true);
+        head.paddingTop = head.paddingBottom = 14;
+        add(head, txt('Preview', { size: 16, bold: true, color: MUTED, width: PREVIEW_W }), true);
+        add(head, txt('Where, what, and why it\\'s distinct', { size: 16, bold: true, color: MUTED, width: INFO_W }), true);
+      }
+      for (const r of g.rows) {
+        const tr = add(table, stack('HORIZONTAL', ROW_GAP, { pad: ROW_PAD, width: INNER }), true);
+        tr.strokes = [{ type: 'SOLID', color: LINE }]; tr.strokeTopWeight = 1; tr.strokeBottomWeight = 0; tr.strokeLeftWeight = 0; tr.strokeRightWeight = 0;
+        const cell = add(tr, stack('VERTICAL', 0, { width: PREVIEW_W }), true);
+        cell.appendChild(shot('img:' + r.id, r.img[0], r.img[1]));
+        const info = add(tr, stack('VERTICAL', 10, { width: INFO_W }), true);
+        add(info, txt(r.title, { size: 18, bold: true, width: INFO_W }), true);
+        if (r.code) add(info, chip(r.code, INFO_W), true);
+        if (r.specs.length) add(info, txt(r.specs.join('\\n'), { size: 14, mono: true, color: MUTED, width: INFO_W }), true);
+        if (r.timing) add(info, txt('Frame timing ' + r.timing, { size: 13, color: MUTED, width: INFO_W }), true);
+        if (r.link) add(info, txt('Found on ' + r.link.label + (r.link.local ? '  (local)' : ''), { size: 14, mono: true, url: r.link.url, width: INFO_W }), true);
+      }
+      // At a glance: the same screenshots, no words.
+      if (!g.cont) add(gcol, txt(g.label.replace(/ \\(\\d+\\)$/, ''), { size: 32, bold: true, color: MUTED }));
+      const grid = add(gcol, stack('HORIZONTAL', 32, { wrap: true, width: INNER }), true);
+      for (const r of g.rows) grid.appendChild(shot('glance:' + r.id, r.glance[0], r.glance[1]));
+    }
+  }
+}
+return { built: PART.map((s) => s.name) };
+`;
+
+const LAYOUT = `
+const { main, glance } = await pages();
+const COLS = 6, GAP = 160;
+function arrange(page, top) {
+  const secs = page.children.filter((n) => n.type === 'SECTION' && n.name !== 'Start here' && n.findChild((c) => c.name === 'col'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const s of secs) s.resizeWithoutConstraints(W, Math.max(900, s.findChild((c) => c.name === 'col').height + 128));
+  for (let i = 0; i < secs.length; i += COLS) {
+    const row = secs.slice(i, i + COLS); const rh = Math.max(...row.map((s) => s.height));
+    row.forEach((s, j) => { s.x = j * (W + GAP); s.y = top; s.resizeWithoutConstraints(W, rh); });
+    top += rh + GAP;
+  }
+  return secs.length;
+}
+const head = main.findChild((n) => n.name === 'Start here');
+const n = arrange(main, head ? head.y + head.height + GAP : 0);
+const g = arrange(glance, 0);
+const ORDER = ORDER_JSON;
+const ids = []; const missing = [];
+for (const name of ORDER) { const r = main.findOne((x) => x.type === 'RECTANGLE' && x.name === name); if (r) ids.push(r.id); else missing.push(name); }
+return { sections: n, glanceSections: g, frameIds: ids, missing };
+`;
+
+const START = `
+const { main } = await pages();
+await figma.setCurrentPageAsync(main);
+const D = DATA_JSON;
+const old = main.findChild((n) => n.name === 'Start here'); if (old) old.remove();
+const head = figma.createSection(); head.name = 'Start here'; main.appendChild(head); head.x = 0; head.y = 0;
+head.fills = [{ type: 'SOLID', color: WHITE }];
+const hw = Math.max(1, Math.min(D.count, 6)) * (W + 160) - 160;
 const hc = stack('VERTICAL', 40, { width: hw - 192 }); head.appendChild(hc); hc.x = 96; hc.y = 96;
 add(hc, txt(D.title, { size: 160, bold: true }));
 add(hc, txt(D.intro, { size: 40, width: Math.min(4000, hw - 192) }), true);
@@ -281,69 +428,72 @@ for (const a of D.assets) {
   for (const p of a.pages) add(col, txt(p.label + (p.local ? '  (local)' : ''), { size: 18, mono: true, url: p.url, width: 720 }), true);
 }
 head.resizeWithoutConstraints(hw, hc.height + 192);
-
-const built = [];
-for (const s of D.sections) {
-  const sec = figma.createSection(); sec.name = s.name;
-  sec.fills = [{ type: 'SOLID', color: h(0xF7, 0xF8, 0xFA) }];
-  const col = stack('VERTICAL', 32, { width: D.W - 128 }); sec.appendChild(col); col.x = 64; col.y = 64;
-  add(col, txt(s.title, { size: 96, bold: true }));
-  add(col, txt(s.stats, { size: 32, bold: true, width: D.W - 128 }), true);
-  const d = [s.desc.what && "What's in it: " + s.desc.what, s.desc.variant && 'New variant when: ' + s.desc.variant].filter(Boolean).join('\\n');
-  if (d) add(col, txt(d, { size: 24, color: MUTED, width: D.W - 128 }), true);
-  for (const n of s.notes || []) add(col, chip(n, D.W - 128), true);
-  for (const g of s.groups) {
-    add(col, txt(g.label, { size: 40, bold: true }));
-    if (g.note) add(col, chip(g.note, D.W - 128), true);
-    const grid = add(col, stack('HORIZONTAL', 48, { wrap: true, width: D.W - 128 }), true);
-    for (const sw of g.swatches || []) {
-      const c = add(grid, stack('VERTICAL', 6, { width: 200 }), true);
-      const r = figma.createRectangle(); r.resize(200, 120); r.cornerRadius = 8;
-      const m = sw.rgba.match(/[\\d.]+/g).map(Number);
-      r.fills = [{ type: 'SOLID', color: h(m[0], m[1], m[2]), opacity: m[3] ?? 1 }];
-      r.strokes = [{ type: 'SOLID', color: h(0xD0, 0xD0, 0xD6) }]; c.appendChild(r);
-      add(c, txt(sw.hex, { size: 18, mono: true, color: INK }));
-      add(c, txt(sw.uses + ' uses', { size: 14, color: MUTED }));
-      add(c, txt(sw.sources.join(', '), { size: 14, color: MUTED, width: 200 }), true);
-    }
-    for (const t of g.table || []) {
-      const c = add(grid, stack('VERTICAL', 8, { width: 860, pad: 20, fill: h(0xFF, 0xFF, 0xFF), radius: 12 }), true);
-      add(c, txt(t.source, { size: 22, bold: true }));
-      for (const l of t.lines) add(c, txt(l, { size: 15, mono: true, color: INK, width: 820 }), true);
-    }
-    for (const it of g.items || []) {
-      const cw = Math.max(it.img.w, ${MIN_CARD});
-      const c = add(grid, stack('VERTICAL', 10, { width: cw }), true);
-      const r = figma.createRectangle(); r.resize(it.img.w, it.img.h); r.name = it.img.name;
-      r.fills = [{ type: 'SOLID', color: h(0xFF, 0xFF, 0xFF) }];
-      r.strokes = [{ type: 'SOLID', color: h(0xC4, 0xC4, 0xCC) }]; r.dashPattern = [6, 6];
-      c.appendChild(r); frameIds[it.img.name] = r.id;
-      add(c, txt(it.title, { size: 18, bold: true, width: cw }), true);
-      if (it.code) add(c, chip(it.code, cw), true);
-      if (it.specs.length) add(c, txt(it.specs.join('\\n'), { size: 14, mono: true, color: MUTED, width: cw }), true);
-      if (it.timing) add(c, txt('Frame timing ' + it.timing, { size: 13, color: MUTED, width: cw }), true);
-      if (it.link) add(c, txt('Found on ' + it.link.label + (it.link.local ? '  (local)' : ''), { size: 14, mono: true, url: it.link.url, width: cw }), true);
-    }
-  }
-  sec.resizeWithoutConstraints(D.W, Math.max(900, col.height + 128));
-  built.push(sec);
-}
-// Lay the sections out in rows of equal height.
-let top = head.height + D.GAP;
-for (let i = 0; i < built.length; i += D.COLS) {
-  const row = built.slice(i, i + D.COLS);
-  const rh = Math.max(...row.map((s) => s.height));
-  row.forEach((s, j) => { s.x = j * (D.W + D.GAP); s.y = top; s.resizeWithoutConstraints(D.W, rh); });
-  top += rh + D.GAP;
-}
-const ORDER = ${JSON.stringify(uploads.map((u) => u.name))};
-return { sections: built.length, frameIds: ORDER.map((n) => frameIds[n]), missing: ORDER.filter((n) => !frameIds[n]) };
+return { start: head.id };
 `;
 
-await mkdir(path.join(DIR, "figjam"), { recursive: true });
-await writeFile(path.join(DIR, "figjam", "00-board.js"), BOARD);
-await writeFile(path.join(DIR, "figjam", "uploads.json"), JSON.stringify(uploads.map((u) => u.file), null, 1));
-console.log(`FigJam plan: ${sections.length} sections, ${uploads.length} screenshots → ${path.join(DIR, "figjam", "00-board.js")} (${Math.round(BOARD.length / 1024)} KB); upload order in uploads.json`);
+const MIRROR = `
+const { main, glance } = await pages();
+let copied = 0; const empty = [];
+for (const r of glance.findAll((n) => n.type === 'RECTANGLE' && n.name.startsWith('glance:'))) {
+  const src = main.findOne((n) => n.type === 'RECTANGLE' && n.name === 'img:' + r.name.slice(7));
+  const fill = src && src.fills.find((f) => f.type === 'IMAGE');
+  if (!fill) { empty.push(r.name); continue; }
+  r.fills = [fill]; r.strokes = []; copied++;
+}
+return { copied, empty };
+`;
+
+const startData = {
+  count: shown.length,
+  title: TITLE,
+  intro: `${inventory.pages.length} pages and stories from ${sourceNames}, captured ${inventory.generated.slice(0, 10)}. One screenshot per distinct variant, grouped into subcategories. Each row shows the screenshot on the left; on the right, where it was found and how often, its class names, the properties that make it distinct, and a link to the page it came from. The "At a glance" page shows the same screenshots with no words at all, for a gut reaction. Use Keep, Merge, Discuss, and Retire stickies to decide each pattern's fate, and write the names people use for each one next to it.`,
+  assetsNote: `Every page and story this inventory looked at.${anyLocal ? " Links marked (local) point at a server on the machine that ran the capture." : ""} Full-resolution screenshots, inventory.json, and the contact sheet live in the capture folder (${path.basename(DIR)}).`,
+  assets,
+};
+
+// Split sections into parts small enough for one use_figma call each.
+const parts = [];
+for (const s of shown) {
+  const base = { name: s.name, title: s.title, stats: s.stats, desc: s.desc, notes: s.notes };
+  let cur = { ...base, first: true, groups: [] };
+  const flush = () => { parts.push(cur); cur = { ...base, first: false, groups: [] }; };
+  if (!s.groups.length) { flush(); continue; }
+  for (const g of s.groups) {
+    const items = g.rows || [null];
+    for (let i = 0; i < items.length; ) {
+      const start = i;
+      const take = [];
+      while (i < items.length) {
+        const trial = g.rows ? { ...g, rows: [...take, items[i]] } : g;
+        if (take.length && JSON.stringify({ ...cur, groups: [...cur.groups, trial] }).length > CHUNK_BYTES) break;
+        take.push(items[i++]);
+        if (!g.rows) break;
+      }
+      const piece = g.rows ? { ...g, rows: take, cont: start > 0 } : g;
+      if (cur.groups.length && JSON.stringify({ ...cur, groups: [...cur.groups, piece] }).length > CHUNK_BYTES) flush();
+      cur.groups.push(piece);
+      if (JSON.stringify(cur).length > CHUNK_BYTES) flush();
+    }
+  }
+  if (cur.groups.length || cur.first) flush();
+}
+// A table split across scripts would repeat its header; merge-friendly labels.
+const outDir = path.join(DIR, "figjam");
+await mkdir(outDir, { recursive: true });
+const { readdir, unlink } = await import("node:fs/promises");
+for (const f of await readdir(outDir)) if (f.endsWith(".js")) await unlink(path.join(outDir, f));
+const files = [];
+const write = async (name, body) => { await writeFile(path.join(outDir, name), PRELUDE + body); files.push([name, (PRELUDE + body).length]); };
+await write("00-start.js", START.replace("DATA_JSON", JSON.stringify(startData)));
+let n = 1;
+for (const p of parts) await write(`${String(n++).padStart(2, "0")}-${p.name.replace(/^\d+ · /, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.js`, `const PART = ${JSON.stringify([p])};\n${BUILD}`);
+await write(`${String(n).padStart(2, "0")}-layout.js`, LAYOUT.replace("ORDER_JSON", JSON.stringify(uploads.map((u) => u.name))));
+await write("zz-mirror.js", MIRROR);
+await writeFile(path.join(outDir, "uploads.json"), JSON.stringify(uploads.map((u) => u.file), null, 1));
+const big = files.filter(([, len]) => len > 49000);
+console.log(`FigJam plan: ${shown.length} sections, ${uploads.length} screenshots, ${files.length} scripts in ${outDir}`);
+console.log(`Run in order: ${files.map(([f]) => f).join(", ")} (zz-mirror.js after the upload)`);
+if (big.length) console.warn(`WARNING: over 49 KB: ${big.map(([f, l]) => `${f} (${Math.round(l / 1024)} KB)`).join(", ")}`);
 
 if (EMBED) {
   const batches = [[]];
@@ -356,15 +506,16 @@ if (EMBED) {
   }
   for (const [i, batch] of batches.entries()) {
     const js = `const ITEMS = ${JSON.stringify(batch.map((u) => ({ name: u.name, b64: u.b64 })))};
+const main = figma.root.children[0]; await main.loadAsync();
 const missing = [];
 for (const it of ITEMS) {
-  const r = figma.currentPage.findOne((n) => n.type === 'RECTANGLE' && n.name === it.name);
+  const r = main.findOne((n) => n.type === 'RECTANGLE' && n.name === it.name);
   if (!r) { missing.push(it.name); continue; }
   r.fills = [{ type: 'IMAGE', imageHash: figma.createImage(figma.base64Decode(it.b64)).hash, scaleMode: 'FIT' }];
 }
 return { placed: ITEMS.length - missing.length, missing };
 `;
-    await writeFile(path.join(DIR, "figjam", `${String(i + 1).padStart(2, "0")}-images.js`), js);
+    await writeFile(path.join(outDir, `images-${String(i + 1).padStart(2, "0")}.js`), js);
   }
-  console.log(`--embed: ${batches.length} image batch script(s) written`);
+  console.log(`--embed: ${batches.length} image batch script(s); run them before zz-mirror.js`);
 }

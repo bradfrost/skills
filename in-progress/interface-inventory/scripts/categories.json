@@ -41,6 +41,32 @@
         "subtitle",
         "caption",
         "text-passage"
+      ],
+      "subcategories": [
+        {
+          "name": "Headings",
+          "match": {
+            "tag": "^h[1-6]$"
+          }
+        },
+        {
+          "name": "Paragraphs",
+          "match": {
+            "tag": "^p$"
+          }
+        },
+        {
+          "name": "Links",
+          "match": {
+            "tag": "^a$"
+          }
+        },
+        {
+          "name": "Lists & quotes",
+          "match": {
+            "tag": "^(li|dt|dd|blockquote|figcaption)$"
+          }
+        }
       ]
     },
     {
@@ -123,6 +149,20 @@
         "btn",
         "button",
         "cta"
+      ],
+      "subcategories": [
+        {
+          "name": "Buttons",
+          "match": {
+            "tag": "^button$|^input$"
+          }
+        },
+        {
+          "name": "Links styled as buttons",
+          "match": {
+            "tag": "^a$"
+          }
+        }
       ]
     },
     {
@@ -157,6 +197,80 @@
         "font-weight",
         "box-shadow",
         "@heightBucket"
+      ],
+      "subcategories": [
+        {
+          "name": "Text fields",
+          "match": {
+            "@inputType": "^input:(text|email|search|password|url|tel|number)?$|searchbox"
+          }
+        },
+        {
+          "name": "Text areas",
+          "match": {
+            "@inputType": "^textarea"
+          }
+        },
+        {
+          "name": "Selects & comboboxes",
+          "match": {
+            "@inputType": "^select|combobox"
+          }
+        },
+        {
+          "name": "Checkboxes",
+          "match": {
+            "@inputType": "checkbox"
+          }
+        },
+        {
+          "name": "Radios",
+          "match": {
+            "@inputType": "radio"
+          }
+        },
+        {
+          "name": "Switches",
+          "match": {
+            "@inputType": "switch"
+          }
+        },
+        {
+          "name": "Ranges & sliders",
+          "match": {
+            "@inputType": "range|slider"
+          }
+        },
+        {
+          "name": "Date & time",
+          "match": {
+            "@inputType": "date|time|month|week"
+          }
+        },
+        {
+          "name": "Color pickers",
+          "match": {
+            "@inputType": "color$"
+          }
+        },
+        {
+          "name": "File uploads",
+          "match": {
+            "@inputType": "file$"
+          }
+        },
+        {
+          "name": "Labels",
+          "match": {
+            "@inputType": "^label"
+          }
+        },
+        {
+          "name": "Fieldsets",
+          "match": {
+            "@inputType": "^fieldset"
+          }
+        }
       ]
     },
     {
@@ -446,6 +560,38 @@
         "layout",
         "wrapper",
         "sidebar"
+      ],
+      "subcategories": [
+        {
+          "name": "Headers",
+          "match": {
+            "tag": "^header$"
+          }
+        },
+        {
+          "name": "Footers",
+          "match": {
+            "tag": "^footer$"
+          }
+        },
+        {
+          "name": "Navigation bars",
+          "match": {
+            "tag": "^nav$"
+          }
+        },
+        {
+          "name": "Main regions",
+          "match": {
+            "tag": "^main$"
+          }
+        },
+        {
+          "name": "Containers & grids",
+          "match": {
+            "tag": "^(div|section|aside)$"
+          }
+        }
       ]
     },
     {
