@@ -55,9 +55,10 @@ can't, you have two choices:
   `02-images.js`... scripts it writes. That works anywhere, but every image
   travels through your context, so keep it to small inventories (a dozen or
   two screenshots).
-- **Leave the frames empty** and say so plainly. The captions tell the team
-  exactly which file goes where, and dragging a folder of images onto a
-  board takes a person about two minutes.
+- **Leave the frames empty** and say so plainly. Each frame is sized to
+  its screenshot and numbered within its section in the same order as
+  `uploads.json`, so a person (or an agent on their own machine, where the
+  upload step usually works fine) can fill them in later.
 
 ### 4. Check it
 
