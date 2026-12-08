@@ -1,0 +1,640 @@
+{
+  "_about": "Selectors and style fingerprints that capture.mjs uses to round up each category. The human descriptions live in reference/CATEGORIES.md; keep the ids in sync. A variant is a distinct fingerprint, so 'props' decides what counts as different and what counts as another instance of the same thing. 'classTokens' match a class name exactly, or as a BEM/kebab block name (card, card--featured, product-card), but never an element part like card__title, so a hero's heading doesn't count as a hero.",
+  "categories": [
+    {
+      "id": "color-style",
+      "name": "Color & Style",
+      "special": "palette"
+    },
+    {
+      "id": "typography",
+      "name": "Typography",
+      "selectors": [
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "p",
+        "blockquote",
+        "figcaption",
+        "small"
+      ],
+      "props": [
+        "font-family",
+        "font-size",
+        "font-weight",
+        "font-style",
+        "line-height",
+        "letter-spacing",
+        "text-transform",
+        "color"
+      ],
+      "minText": 1,
+      "classTokens": [
+        "eyebrow",
+        "kicker",
+        "lede",
+        "heading",
+        "title",
+        "subtitle",
+        "caption",
+        "text-passage"
+      ],
+      "subcategories": [
+        {
+          "name": "Headings",
+          "match": {
+            "tag": "^h[1-6]$"
+          }
+        },
+        {
+          "name": "Paragraphs",
+          "match": {
+            "tag": "^p$"
+          }
+        },
+        {
+          "name": "Links",
+          "match": {
+            "tag": "^a$"
+          }
+        },
+        {
+          "name": "Lists & quotes",
+          "match": {
+            "tag": "^(li|dt|dd|blockquote|figcaption)$"
+          }
+        }
+      ]
+    },
+    {
+      "id": "icons",
+      "name": "Icons",
+      "selectors": [
+        "svg",
+        "[data-icon]",
+        "img[src$='.svg']"
+      ],
+      "props": [
+        "width",
+        "height",
+        "color",
+        "fill",
+        "stroke",
+        "stroke-width",
+        "background-color",
+        "border-radius"
+      ],
+      "maxSize": 64,
+      "minSize": 6,
+      "classTokens": [
+        "icon"
+      ]
+    },
+    {
+      "id": "image-types",
+      "name": "Image Types",
+      "selectors": [
+        "img",
+        "picture",
+        "[style*=background-image]"
+      ],
+      "props": [
+        "border-radius",
+        "object-fit",
+        "box-shadow",
+        "border-top-width",
+        "border-top-color",
+        "@aspect",
+        "@sizeBucket"
+      ],
+      "minSize": 48,
+      "classTokens": [
+        "avatar",
+        "thumbnail",
+        "logo",
+        "figure"
+      ]
+    },
+    {
+      "id": "buttons",
+      "name": "Buttons",
+      "selectors": [
+        "button",
+        "[role=button]",
+        "input[type=submit]",
+        "input[type=button]",
+        "input[type=reset]"
+      ],
+      "props": [
+        "background-color",
+        "background-image",
+        "color",
+        "border-top-width",
+        "border-top-style",
+        "border-top-color",
+        "border-radius",
+        "padding-top",
+        "padding-left",
+        "font-family",
+        "font-size",
+        "font-weight",
+        "text-transform",
+        "box-shadow",
+        "@heightBucket"
+      ],
+      "classTokens": [
+        "btn",
+        "button",
+        "cta"
+      ],
+      "subcategories": [
+        {
+          "name": "Buttons",
+          "match": {
+            "tag": "^button$|^input$"
+          }
+        },
+        {
+          "name": "Links styled as buttons",
+          "match": {
+            "tag": "^a$"
+          }
+        }
+      ]
+    },
+    {
+      "id": "forms",
+      "name": "Forms",
+      "selectors": [
+        "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset])",
+        "select",
+        "textarea",
+        "[role=checkbox]",
+        "[role=radio]",
+        "[role=switch]",
+        "[role=slider]",
+        "[role=combobox]",
+        "[role=searchbox]",
+        "[contenteditable=true]",
+        "label",
+        "fieldset"
+      ],
+      "props": [
+        "@inputType",
+        "background-color",
+        "color",
+        "border-top-width",
+        "border-top-style",
+        "border-top-color",
+        "border-bottom-width",
+        "border-bottom-color",
+        "border-radius",
+        "padding-left",
+        "font-size",
+        "font-weight",
+        "box-shadow",
+        "@heightBucket"
+      ],
+      "subcategories": [
+        {
+          "name": "Text fields",
+          "match": {
+            "@inputType": "^input:(text|email|search|password|url|tel|number)?$|searchbox"
+          }
+        },
+        {
+          "name": "Text areas",
+          "match": {
+            "@inputType": "^textarea"
+          }
+        },
+        {
+          "name": "Selects & comboboxes",
+          "match": {
+            "@inputType": "^select|combobox"
+          }
+        },
+        {
+          "name": "Checkboxes",
+          "match": {
+            "@inputType": "checkbox"
+          }
+        },
+        {
+          "name": "Radios",
+          "match": {
+            "@inputType": "radio"
+          }
+        },
+        {
+          "name": "Switches",
+          "match": {
+            "@inputType": "switch"
+          }
+        },
+        {
+          "name": "Ranges & sliders",
+          "match": {
+            "@inputType": "range|slider"
+          }
+        },
+        {
+          "name": "Date & time",
+          "match": {
+            "@inputType": "date|time|month|week"
+          }
+        },
+        {
+          "name": "Color pickers",
+          "match": {
+            "@inputType": "color$"
+          }
+        },
+        {
+          "name": "File uploads",
+          "match": {
+            "@inputType": "file$"
+          }
+        },
+        {
+          "name": "Labels",
+          "match": {
+            "@inputType": "^label"
+          }
+        },
+        {
+          "name": "Fieldsets",
+          "match": {
+            "@inputType": "^fieldset"
+          }
+        }
+      ]
+    },
+    {
+      "id": "lists",
+      "name": "Lists",
+      "selectors": [
+        "ul",
+        "ol",
+        "dl",
+        "[role=list]"
+      ],
+      "props": [
+        "list-style-type",
+        "padding-left",
+        "display",
+        "flex-direction",
+        "column-gap",
+        "row-gap",
+        "@itemBorder",
+        "@itemSpacing",
+        "font-size"
+      ],
+      "excludeInside": [
+        "nav",
+        "[role=navigation]",
+        "[role=menu]",
+        "[role=tablist]"
+      ]
+    },
+    {
+      "id": "navigation",
+      "name": "Navigation",
+      "selectors": [
+        "nav",
+        "[role=navigation]",
+        "[aria-label*=breadcrumb i]",
+        "[role=tablist]"
+      ],
+      "props": [
+        "display",
+        "flex-direction",
+        "background-color",
+        "@linkColor",
+        "@linkSize",
+        "@linkWeight",
+        "@linkDecoration",
+        "padding-top",
+        "border-bottom-width"
+      ],
+      "classTokens": [
+        "breadcrumb",
+        "breadcrumbs",
+        "pagination",
+        "pager",
+        "skip-link"
+      ]
+    },
+    {
+      "id": "messaging",
+      "name": "Messaging & Status",
+      "selectors": [
+        "[role=alert]",
+        "[role=status]",
+        "[aria-live]",
+        "progress"
+      ],
+      "props": [
+        "background-color",
+        "color",
+        "border-top-width",
+        "border-top-color",
+        "border-left-width",
+        "border-left-color",
+        "border-radius",
+        "padding-top",
+        "font-size",
+        "font-weight",
+        "text-transform",
+        "@heightBucket"
+      ],
+      "classTokens": [
+        "alert",
+        "notice",
+        "notification",
+        "banner",
+        "badge",
+        "tag",
+        "pill",
+        "chip",
+        "error",
+        "success",
+        "warning",
+        "empty-state",
+        "spinner",
+        "loading",
+        "loader",
+        "skeleton",
+        "toast",
+        "callout",
+        "status"
+      ]
+    },
+    {
+      "id": "overlays",
+      "name": "Overlays",
+      "selectors": [
+        "dialog",
+        "[role=dialog]",
+        "[role=alertdialog]",
+        "[role=tooltip]",
+        "[role=menu]",
+        "[role=listbox]",
+        "[popover]"
+      ],
+      "props": [
+        "background-color",
+        "color",
+        "border-radius",
+        "box-shadow",
+        "padding-top",
+        "position",
+        "@sizeBucket"
+      ],
+      "recordHidden": true,
+      "classTokens": [
+        "modal",
+        "drawer",
+        "tooltip",
+        "popover",
+        "dropdown",
+        "flyout",
+        "lightbox",
+        "toast",
+        "sheet",
+        "overlay"
+      ]
+    },
+    {
+      "id": "interactive",
+      "name": "Interactive Components",
+      "selectors": [
+        "details",
+        "[role=tablist]",
+        "[role=tabpanel]",
+        "[aria-expanded]"
+      ],
+      "props": [
+        "display",
+        "background-color",
+        "border-top-width",
+        "border-top-color",
+        "border-radius",
+        "padding-top",
+        "font-size",
+        "font-weight",
+        "@sizeBucket"
+      ],
+      "classTokens": [
+        "accordion",
+        "carousel",
+        "slider",
+        "slideshow",
+        "tabs",
+        "collapse",
+        "disclosure",
+        "stepper"
+      ]
+    },
+    {
+      "id": "blocks",
+      "name": "Blocks",
+      "selectors": [
+        "article"
+      ],
+      "props": [
+        "display",
+        "flex-direction",
+        "background-color",
+        "border-top-width",
+        "border-top-color",
+        "border-radius",
+        "box-shadow",
+        "padding-top",
+        "@hasImage",
+        "@headingSize"
+      ],
+      "minSize": 80,
+      "classTokens": [
+        "card",
+        "media",
+        "tile",
+        "teaser",
+        "promo",
+        "feature",
+        "hero",
+        "listing",
+        "post"
+      ]
+    },
+    {
+      "id": "data-display",
+      "name": "Data Display",
+      "selectors": [
+        "table",
+        "[role=table]",
+        "[role=grid]",
+        "dl",
+        "progress",
+        "meter",
+        "canvas"
+      ],
+      "props": [
+        "border-collapse",
+        "background-color",
+        "border-top-width",
+        "border-top-color",
+        "font-size",
+        "@rowStripe",
+        "@cellPadding",
+        "@sizeBucket"
+      ],
+      "classTokens": [
+        "chart",
+        "graph",
+        "stat",
+        "stats",
+        "metric",
+        "kpi",
+        "data-table"
+      ]
+    },
+    {
+      "id": "media",
+      "name": "Media",
+      "selectors": [
+        "video",
+        "audio",
+        "iframe[src*=youtube]",
+        "iframe[src*=vimeo]",
+        "iframe[src*=wistia]",
+        "iframe[src*=spotify]",
+        "iframe[src*=soundcloud]"
+      ],
+      "props": [
+        "@tag",
+        "border-radius",
+        "box-shadow",
+        "@aspect",
+        "@sizeBucket"
+      ],
+      "classTokens": [
+        "player",
+        "video",
+        "audio"
+      ]
+    },
+    {
+      "id": "global-layout",
+      "name": "Global & Layout",
+      "selectors": [
+        "header",
+        "footer",
+        "[role=banner]",
+        "[role=contentinfo]",
+        "main",
+        "aside"
+      ],
+      "props": [
+        "@tag",
+        "display",
+        "grid-template-columns",
+        "background-color",
+        "max-width",
+        "padding-top",
+        "padding-left",
+        "border-top-width",
+        "border-bottom-width"
+      ],
+      "minSize": 40,
+      "classTokens": [
+        "header",
+        "footer",
+        "site-header",
+        "site-footer",
+        "masthead",
+        "container",
+        "layout",
+        "wrapper",
+        "sidebar"
+      ],
+      "subcategories": [
+        {
+          "name": "Headers",
+          "match": {
+            "tag": "^header$"
+          }
+        },
+        {
+          "name": "Footers",
+          "match": {
+            "tag": "^footer$"
+          }
+        },
+        {
+          "name": "Navigation bars",
+          "match": {
+            "tag": "^nav$"
+          }
+        },
+        {
+          "name": "Main regions",
+          "match": {
+            "tag": "^main$"
+          }
+        },
+        {
+          "name": "Containers & grids",
+          "match": {
+            "tag": "^(div|section|aside)$"
+          }
+        }
+      ]
+    },
+    {
+      "id": "third-party",
+      "name": "3rd Party & Advertising",
+      "selectors": [
+        "iframe:not([src*=youtube]):not([src*=vimeo])",
+        "ins.adsbygoogle",
+        "[id*=cookie]",
+        "[id*=onetrust]",
+        "[id*=hubspot]"
+      ],
+      "props": [
+        "@tag",
+        "@host",
+        "background-color",
+        "border-radius",
+        "box-shadow",
+        "position",
+        "@sizeBucket"
+      ],
+      "recordHidden": true,
+      "classTokens": [
+        "cookie",
+        "consent",
+        "intercom",
+        "chat-widget",
+        "ad",
+        "ad-slot",
+        "advert",
+        "sponsor",
+        "sponsored"
+      ]
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "special": "motion"
+    },
+    {
+      "id": "states-focus",
+      "name": "States & Focus",
+      "special": "focus"
+    }
+  ]
+}
