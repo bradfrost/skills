@@ -157,6 +157,10 @@ const inScope = new Set(Object.keys(cats));
 const focusVariants = cats["states-focus"]?.variants || [];
 const homeOf = (v) => (v.values?.component && inScope.has(v.values.component) && v.values.component !== "states-focus" ? v.values.component : "");
 
+// Cards carry a title, class names, and a link. Spelling out every CSS
+// property is noise for most categories; typography and motion keep theirs
+// because the properties ARE the variant there.
+const KEEP_SPECS = new Set(["typography", "motion"]);
 const uploads = []; // {file, name, b64}
 async function row(catId, v, specKeys) {
   if (!v.file) return null;
@@ -175,7 +179,7 @@ async function row(catId, v, specKeys) {
     nat: [pw, ph],
     title: `#${v.n} · ${where(v)}`,
     code: selector(v.example),
-    specs: specLines(v.values, specKeys),
+    specs: KEEP_SPECS.has(catId) ? specLines(v.values, specKeys) : [],
     link: link(first.source, first.url || v.urls?.[0], first.page),
     timing: v.frameTiming || null,
   };
@@ -301,6 +305,18 @@ function stack(dir, gap, { pad = 0, fill = null, radius = 0, wrap = false, width
   return f;
 }
 function add(parent, child, fixedWidth = false) { parent.appendChild(child); if (fixedWidth) child.layoutSizingHorizontal = 'FIXED'; return child; }
+// A card's title links to where the variant was found, quietly: ink-colored,
+// no underline, with a small arrow so it still reads as a link.
+function title(chars, link, width) {
+  if (!link) return txt(chars, { size: 18, bold: true, width });
+  const label = chars + (link.local ? '  (local)' : '') + '  ↗';
+  const t = txt(label, { size: 18, bold: true, width });
+  t.setRangeHyperlink(0, label.length, { type: 'URL', value: link.url });
+  t.setRangeTextDecoration(0, label.length, 'NONE');
+  t.setRangeFills(0, label.length, [{ type: 'SOLID', color: INK }]);
+  t.setRangeFills(chars.length, label.length, [{ type: 'SOLID', color: MUTED }]);
+  return t;
+}
 function chip(chars, width) {
   const c = stack('HORIZONTAL', 0, { pad: 8, fill: CHIP, radius: 6 });
   c.paddingLeft = c.paddingRight = 10;
@@ -383,11 +399,10 @@ for (const s of PART) {
       for (const r of g.rows) {
         const card = add(sc, stack('VERTICAL', 12, { pad: CARD_PAD, width: g.colW, fill: WHITE, radius: 12 }), true);
         card.appendChild(shot('img:' + r.id, r.img[0], r.img[1]));
-        add(card, txt(r.title, { size: 18, bold: true, width: iw }), true);
+        add(card, title(r.title, r.link, iw), true);
         if (r.code) add(card, chip(r.code, iw), true);
         if (r.specs.length) add(card, txt(r.specs.join('\\n'), { size: 14, mono: true, color: MUTED, width: iw }), true);
         if (r.timing) add(card, txt('Frame timing ' + r.timing, { size: 13, color: MUTED, width: iw }), true);
-        if (r.link) add(card, txt('Found on ' + r.link.label + (r.link.local ? '  (local)' : ''), { size: 14, mono: true, url: r.link.url, width: iw }), true);
       }
       // At a glance: the same columns and screenshots, no words beyond the column name.
       const gc = subCol(gcol, g, g.label.replace(/ \\(\\d+\\)$/, ''));
@@ -465,7 +480,7 @@ return { copied, empty };
 const startData = {
   count: shown.length,
   title: TITLE,
-  intro: `${inventory.pages.length} pages and stories from ${sourceNames}, captured ${inventory.generated.slice(0, 10)}. One screenshot per distinct variant. Categories stack top to bottom, and each category's subcategories sit side by side as columns. Under every screenshot: where it was found and how often, its class names, the properties that make it distinct, and a link to the page it came from. The "At a glance" page shows the same screenshots with no words at all, for a gut reaction. Use Keep, Merge, Discuss, and Retire stickies to decide each pattern's fate, and write the names people use for each one next to it.`,
+  intro: `${inventory.pages.length} pages and stories from ${sourceNames}, captured ${inventory.generated.slice(0, 10)}. One screenshot per distinct variant. Categories stack top to bottom, and each category's subcategories sit side by side as columns. Under every screenshot: where it was found and how often (click the title to open the page it came from) and its class names. The "At a glance" page shows the same screenshots with no words at all, for a gut reaction. Use Keep, Merge, Discuss, and Retire stickies to decide each pattern's fate, and write the names people use for each one next to it.`,
   assetsNote: `Every page and story this inventory looked at.${anyLocal ? " Links marked (local) point at a server on the machine that ran the capture." : ""} Full-resolution screenshots, inventory.json, and the contact sheet live in the capture folder (${path.basename(DIR)}).`,
   assets,
 };

@@ -42,12 +42,17 @@ The board has two pages:
     its stories. Read across to compare subcategories; read down a column
     to see every variant of one thing. The rules live in `categories.json`
     under `subcategories`; anything they don't catch lands in "Other".
-  - **A card for every variant,** with the screenshot on top and the
-    details underneath: where it was found and how often, its class names
-    as code, the properties that make it distinct (every font property, for
-    typography), and a link to the page it came from. Each column is as
-    wide as its widest screenshot (within limits), and the image keeps every
-    captured pixel, so zooming in stays sharp.
+  - **A card for every variant,** with the screenshot on top and two
+    things underneath: a title saying where it was found and how often, and
+    its class names as code. The title links to the asset itself (the page
+    for web work, the Figma frame for Figma, the document for anything
+    static), quietly, with a small arrow instead of a big blue underline.
+    The CSS isn't spelled out; the link is one click away and the list of
+    properties was mostly noise. Typography and Motion are the exceptions,
+    because there the properties ARE the variant (every font property, the
+    duration and easing). Each column is as wide as its widest screenshot
+    (within limits), and the image keeps every captured pixel, so zooming
+    in stays sharp.
   - **Color & Style as real swatches,** not pictures of swatches: every
     color from every source in one place, clustered by hue (neutrals first,
     sorted light to dark), with use counts, the sources that use it, and
