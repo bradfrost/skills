@@ -47,6 +47,7 @@ The board has two pages:
     its class names as code. The title links to the asset itself (the page
     for web work, the Figma frame for Figma, the document for anything
     static), quietly, with a small arrow instead of a big blue underline.
+    Both are set small on purpose so the screenshot leads.
     The CSS isn't spelled out; the link is one click away and the list of
     properties was mostly noise. Typography and Motion are the exceptions,
     because there the properties ARE the variant (every font property, the

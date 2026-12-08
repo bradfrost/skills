@@ -308,9 +308,9 @@ function add(parent, child, fixedWidth = false) { parent.appendChild(child); if 
 // A card's title links to where the variant was found, quietly: ink-colored,
 // no underline, with a small arrow so it still reads as a link.
 function title(chars, link, width) {
-  if (!link) return txt(chars, { size: 18, bold: true, width });
+  if (!link) return txt(chars, { size: 12, width });
   const label = chars + (link.local ? '  (local)' : '') + '  ↗';
-  const t = txt(label, { size: 18, bold: true, width });
+  const t = txt(label, { size: 12, width });
   t.setRangeHyperlink(0, label.length, { type: 'URL', value: link.url });
   t.setRangeTextDecoration(0, label.length, 'NONE');
   t.setRangeFills(0, label.length, [{ type: 'SOLID', color: INK }]);
@@ -395,12 +395,15 @@ for (const s of PART) {
     if (g.rows) {
       // A column per subcategory: each card is the screenshot with its details underneath.
       const sc = subCol(col, g, g.label);
+      sc.itemSpacing = 16;
       const iw = g.colW - CARD_PAD * 2;
       for (const r of g.rows) {
-        const card = add(sc, stack('VERTICAL', 12, { pad: CARD_PAD, width: g.colW, fill: WHITE, radius: 12 }), true);
+        // Small type on purpose: the screenshot leads, the words follow.
+        const card = add(sc, stack('VERTICAL', 8, { pad: CARD_PAD, width: g.colW, fill: WHITE, radius: 12 }), true);
+        card.paddingBottom = 14;
         card.appendChild(shot('img:' + r.id, r.img[0], r.img[1]));
         add(card, title(r.title, r.link, iw), true);
-        if (r.code) add(card, chip(r.code, iw), true);
+        if (r.code) add(card, txt(r.code, { size: 11, mono: true, color: CODE, width: iw }), true);
         if (r.specs.length) add(card, txt(r.specs.join('\\n'), { size: 14, mono: true, color: MUTED, width: iw }), true);
         if (r.timing) add(card, txt('Frame timing ' + r.timing, { size: 13, color: MUTED, width: iw }), true);
       }
