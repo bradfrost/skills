@@ -59,10 +59,6 @@ Design-system work still needs access to your design system, product, and
 any tools named by the skill. Installing instructions does not connect those
 services or grant access to them.
 
-For Brad's installations, deployment still needs to be recorded through
-bf-brain's deployed-surfaces registry process. The archive receipt records
-what was packaged; it does not update that registry.
-
 Official references: [Build skills](https://learn.chatgpt.com/docs/build-skills),
 [Package a plugin](https://developers.openai.com/plugins/build/plugins), and
 [Use plugins](https://learn.chatgpt.com/docs/plugins).

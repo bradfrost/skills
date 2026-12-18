@@ -15,7 +15,7 @@ The skill is implemented and packaged. Structural checks and three offline behav
 Commands used from the repository root:
 
 ```sh
-python3 /Users/brad/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/design-systems/ds-ai-rails
+python3 ~/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/design-systems/ds-ai-rails
 python3 scripts/package-openai.py --output dist/brad-frost-skills-1.0.1.zip --version 1.0.1
 python3 scripts/install-codex.py --dest /tmp/ds-ai-rails-build/discovery
 git diff --check

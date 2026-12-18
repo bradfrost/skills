@@ -1,0 +1,43 @@
+name: Repo hygiene
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No ignored files are committed
+        run: |
+          tracked=$(git ls-files --cached --ignored --exclude-standard)
+          if [ -n "$tracked" ]; then
+            echo "These files match .gitignore but are committed:"
+            echo "$tracked"
+            exit 1
+          fi
+
+      - name: No private machine paths
+        run: |
+          if git grep -nI -E '/Users/[A-Za-z]+/' -- . ':!.github/'; then
+            echo "Replace absolute home-folder paths with ~ or a relative path."
+            exit 1
+          fi
+
+      - name: FIGMA-ACCESS.md copies match
+        run: |
+          count=$(md5sum skills/*/*/reference/FIGMA-ACCESS.md | awk '{print $1}' | sort -u | wc -l)
+          if [ "$count" -ne 1 ]; then
+            echo "FIGMA-ACCESS.md copies differ; sync them from ds-inspection."
+            md5sum skills/*/*/reference/FIGMA-ACCESS.md
+            exit 1
+          fi
+
+      - name: Python scripts compile
+        run: python3 -m py_compile scripts/*.py

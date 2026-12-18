@@ -1,0 +1,12 @@
+# Normalize line endings so every contributor's checkout matches.
+* text=auto eol=lf
+
+# Leave CSV files exactly as committed.
+*.csv -text
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.zip binary

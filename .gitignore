@@ -1,4 +1,32 @@
+# OS clutter
 .DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Python (the scripts in scripts/)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node, in case a tool drops it here
+node_modules/
+
+# Secrets and local environment
+.env
+.env.*
+
+# Build output (scripts/package-openai.py writes here)
 dist/
 
 # Claude Code local config, plus the worktrees it creates for background tasks
