@@ -33,20 +33,30 @@ STATE="$DIR/state"
 # Identify this session from the hook's stdin JSON; fail open if we can't.
 input=$(cat 2>/dev/null)
 # Scheduled-task runs (the Claude desktop app's scheduled tasks) can't set
-# their own environment, so they're recognised by the first message the app
-# gives them, which always starts with <scheduled-task name=...>. A session you
-# type into never starts that way.
+# their own environment, so they're recognised by the prompt the app sends
+# them, which always starts with <scheduled-task name=...>. Only the prompt
+# being answered counts: once you type into a scheduled-task session, your
+# prompt is the latest one and the limits apply to it as to any other.
 is_scheduled_task() {
-  # The prompt only counts on the prompt-submit event itself, never a tool
+  # On the prompt-submit event, this prompt alone decides; never a tool
   # call's input that happens to carry a prompt of its own.
   case "$1" in *'"tool_input"'*) ;; *'"hook_event_name":"UserPromptSubmit"'*|*'"hook_event_name": "UserPromptSubmit"'*)
-    case "$1" in *'"prompt":"<scheduled-task name='*|*'"prompt": "<scheduled-task name='*) return 0 ;; esac ;;
+    case "$1" in *'"prompt":"<scheduled-task name='*|*'"prompt": "<scheduled-task name='*) return 0 ;; esac
+    return 1 ;;
   esac
-  # Read transcript_path from the hook's own fields, never from a tool's input.
+  # On a tool call, the latest prompt in the transcript decides: the latest
+  # user line that is not a tool result, a background-task notification, a
+  # logged API request, or a line the app marks isMeta (hook feedback, skill
+  # text). Read transcript_path from the hook's own fields, never from a
+  # tool's input.
   tp=$(printf '%s' "${1%%\"tool_input\"*}" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
   [ -n "$tp" ] && [ -f "$tp" ] || return 1
-  case "$(grep -m1 '"type":"user"' "$tp" 2>/dev/null)" in
-    *'"content":"<scheduled-task name='*) return 0 ;;
+  last=$(grep -F '"type":"user","message":{"role":"user","content":' "$tp" 2>/dev/null \
+    | grep -vF -e '"isMeta":true' -e '"type":"api-request-blob"' -e '"content":"<task-notification>' \
+      -e '"content":[{"type":"tool_result"' -e '"content":[{"tool_use_id"' \
+    | tail -n 1)
+  case "$last" in
+    *'"message":{"role":"user","content":"<scheduled-task name='*) return 0 ;;
   esac
   return 1
 }
