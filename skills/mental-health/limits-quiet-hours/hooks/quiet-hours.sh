@@ -27,7 +27,11 @@ OVERRIDE="$DIR/state/override-quiet-hours"
 # gives them, which always starts with <scheduled-task name=...>. A session you
 # type into never starts that way.
 is_scheduled_task() {
-  case "$1" in *'"prompt":"<scheduled-task name='*) return 0 ;; esac
+  # The prompt only counts on the prompt-submit event itself, never a tool
+  # call's input that happens to carry a prompt of its own.
+  case "$1" in *'"tool_input"'*) ;; *'"hook_event_name":"UserPromptSubmit"'*|*'"hook_event_name": "UserPromptSubmit"'*)
+    case "$1" in *'"prompt":"<scheduled-task name='*|*'"prompt": "<scheduled-task name='*) return 0 ;; esac ;;
+  esac
   tp=$(printf '%s' "$1" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
   [ -n "$tp" ] && [ -f "$tp" ] || return 1
   case "$(grep -m1 '"type":"user"' "$tp" 2>/dev/null)" in
@@ -35,7 +39,6 @@ is_scheduled_task() {
   esac
   return 1
 }
-is_scheduled_task "$(cat 2>/dev/null)" && exit 0
 
 to_min() { IFS=: read -r h m <<EOF
 $1
@@ -53,6 +56,7 @@ else # window wraps midnight, e.g. 22:00-07:00
   { [ "$now" -ge "$start" ] || [ "$now" -lt "$end" ]; } && in_quiet=1
 fi
 [ "$in_quiet" -eq 1 ] || exit 0
+is_scheduled_task "$(cat 2>/dev/null)" && exit 0
 
 # An override younger than 8 hours was a deliberate typed act, already
 # logged by the CLI that created it. Honor it without comment.

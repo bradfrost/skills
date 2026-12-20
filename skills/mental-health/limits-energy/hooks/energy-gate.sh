@@ -28,7 +28,11 @@ case "${ENERGY_BUDGET_WH_WEEK:-}" in (*[!0-9]*|'') exit 0 ;; esac
 # gives them, which always starts with <scheduled-task name=...>. A session you
 # type into never starts that way.
 is_scheduled_task() {
-  case "$1" in *'"prompt":"<scheduled-task name='*) return 0 ;; esac
+  # The prompt only counts on the prompt-submit event itself, never a tool
+  # call's input that happens to carry a prompt of its own.
+  case "$1" in *'"tool_input"'*) ;; *'"hook_event_name":"UserPromptSubmit"'*|*'"hook_event_name": "UserPromptSubmit"'*)
+    case "$1" in *'"prompt":"<scheduled-task name='*|*'"prompt": "<scheduled-task name='*) return 0 ;; esac ;;
+  esac
   tp=$(printf '%s' "$1" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
   [ -n "$tp" ] && [ -f "$tp" ] || return 1
   case "$(grep -m1 '"type":"user"' "$tp" 2>/dev/null)" in
