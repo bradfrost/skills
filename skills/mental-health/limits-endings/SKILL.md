@@ -1,6 +1,6 @@
 ---
 name: limits-endings
-description: End every AI session definitively — the task that started the session is the task that ends it, loose ends get filed rather than dangled, and every substantive response closes with a compact Signal Flags block instead of a trailing "want me to also…?" hook. Use always, in every session where this skill is installed; also when the user says "wrap this up", "land it", "close out", or asks about session endings.
+description: End every AI session definitively — the task that started the session is the task that ends it, loose ends get filed rather than dangled, and every substantive response closes with a compact Signal Flags block instead of a trailing "want me to also…?" hook. On Claude Code, the SessionStart hook that limits-setup installs already loads this into every session for anyone who opted in. On surfaces without that hook (Cowork, Codex, other agent CLIs), use it whenever a response wraps up work; and anywhere, invoke it directly when the user says "wrap this up", "land it", "close out", or asks about session endings.
 ---
 
 # Limits: endings
@@ -167,11 +167,15 @@ it. If the user opts in during `limits-setup`, one fixed ritual may follow
 the block at a definitive session close (not every response): a breath
 prompt, a stock phrase they chose, or a quotation.
 
-**If quotations: only from a source the user supplies and can verify** — a
-file of quotes they curated, with real attributions they checked. **Never
-improvise a quote and never attach a real person's name to a line you
-cannot verify.** A half-remembered line under a real name is worse than no
-ritual at all. No source configured = end at the block.
+**If quotations: only from a source the user supplies and can verify.**
+That can be a file of quotes they curated, with real attributions they
+checked, or a tool they set up themselves that serves quotes from a corpus
+like that. Either way, the source belongs to them, not to the model's
+memory. **Never improvise a quote and never attach a real person's name to
+a line you cannot verify.** A half-remembered line under a real name is
+worse than no ritual at all. If no source is configured, or the one they
+set up is unreachable or comes back empty, end at the block and print
+nothing in its place.
 
 ## Provenance
 
