@@ -32,6 +32,20 @@ STATE="$DIR/state"
 
 # Identify this session from the hook's stdin JSON; fail open if we can't.
 input=$(cat 2>/dev/null)
+# Scheduled-task runs (the Claude desktop app's scheduled tasks) can't set
+# their own environment, so they're recognised by the first message the app
+# gives them, which always starts with <scheduled-task name=...>. A session you
+# type into never starts that way.
+is_scheduled_task() {
+  case "$1" in *'"prompt":"<scheduled-task name='*) return 0 ;; esac
+  tp=$(printf '%s' "$1" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+  [ -n "$tp" ] && [ -f "$tp" ] || return 1
+  case "$(grep -m1 '"type":"user"' "$tp" 2>/dev/null)" in
+    *'"content":"<scheduled-task name='*) return 0 ;;
+  esac
+  return 1
+}
+is_scheduled_task "$input" && exit 0
 sid=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
 [ -n "$sid" ] || exit 0
 
