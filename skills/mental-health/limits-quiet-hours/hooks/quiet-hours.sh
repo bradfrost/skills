@@ -36,17 +36,20 @@ is_scheduled_task() {
     return 1 ;;
   esac
   # On a tool call, the latest prompt in the transcript decides. A prompt is
-  # a user line, or a prompt typed while the agent was busy (written as a
-  # queued_command attachment), that is not a tool result, a background-task
-  # notification, a compaction summary, a logged API request, or a line the
-  # app marks isMeta (hook feedback, skill text). Read transcript_path from
-  # the hook's own fields, never from a tool's input.
+  # a user line, or a prompt typed while the agent was busy (logged at once
+  # as a queue enqueue, later as a queued_command attachment), that is not a
+  # tool result, a background-task notification, a subagent's report, a
+  # compaction summary, a logged API request, or a line the app marks isMeta
+  # (hook feedback, skill text). Read transcript_path from the hook's own
+  # fields, never from a tool's input.
   tp=$(printf '%s' "${1%%\"tool_input\"*}" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
   [ -n "$tp" ] && [ -f "$tp" ] || return 1
   last=$(grep -F -e '"type":"user","message":{"role":"user","content":' \
-      -e '"attachment":{"type":"queued_command"' "$tp" 2>/dev/null \
+      -e '"attachment":{"type":"queued_command"' \
+      -e '"type":"queue-operation","operation":"enqueue"' "$tp" 2>/dev/null \
     | grep -vF -e '"isMeta":true' -e '"isCompactSummary":true' -e '"type":"api-request-blob"' \
       -e '"content":"<task-notification>' -e '"commandMode":"task-notification"' \
+      -e '"content":"<agent-message ' \
       -e '"content":[{"type":"tool_result"' -e '"content":[{"tool_use_id"' \
     | tail -n 1)
   case "$last" in
@@ -71,13 +74,13 @@ else # window wraps midnight, e.g. 22:00-07:00
   { [ "$now" -ge "$start" ] || [ "$now" -lt "$end" ]; } && in_quiet=1
 fi
 [ "$in_quiet" -eq 1 ] || exit 0
-is_scheduled_task "$(cat 2>/dev/null)" && exit 0
 
 # An override younger than 8 hours was a deliberate typed act, already
 # logged by the CLI that created it. Honor it without comment.
 if [ -f "$OVERRIDE" ] && [ -n "$(find "$OVERRIDE" -mmin -480 2>/dev/null)" ]; then
   exit 0
 fi
+is_scheduled_task "$(cat 2>/dev/null)" && exit 0
 
 # No command paths in the refusal — see sessions-gate.sh for why.
 cat >&2 <<MSG
