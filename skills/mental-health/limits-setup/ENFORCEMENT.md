@@ -30,10 +30,11 @@ than trusting this table blindly.
   desktop app starts on a schedule can't set `AI_LIMITS_AUTOMATION=1`, so the
   hooks recognise the prompt the app sends it, which starts with
   `<scheduled-task name=`. Only the latest prompt counts: type into that
-  session and the limits apply to you again. The flip side is that a prompt
-  you type starting with that tag exempts itself without the logged override,
-  and one starting with `<task-notification>` is passed over in favour of the
-  prompt before it. Same class as editing your settings: possible, deliberate.
+  session, even while it's still running, and the limits apply to you again.
+  The flip side is that a prompt you type starting with that tag exempts
+  itself without the logged override, and one starting with
+  `<task-notification>` is passed over in favour of the prompt before it.
+  Same class as editing your settings: possible, deliberate.
 - **The energy gate is the softest gate.** The opt-in restrict budget
   (`ENERGY_BUDGET_MODE=restrict`) enforces for real via a hook, but its
   input is a ledger the AI itself writes at session ends — best-effort
