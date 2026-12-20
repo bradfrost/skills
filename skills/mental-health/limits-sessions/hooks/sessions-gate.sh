@@ -42,7 +42,8 @@ is_scheduled_task() {
   case "$1" in *'"tool_input"'*) ;; *'"hook_event_name":"UserPromptSubmit"'*|*'"hook_event_name": "UserPromptSubmit"'*)
     case "$1" in *'"prompt":"<scheduled-task name='*|*'"prompt": "<scheduled-task name='*) return 0 ;; esac ;;
   esac
-  tp=$(printf '%s' "$1" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+  # Read transcript_path from the hook's own fields, never from a tool's input.
+  tp=$(printf '%s' "${1%%\"tool_input\"*}" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
   [ -n "$tp" ] && [ -f "$tp" ] || return 1
   case "$(grep -m1 '"type":"user"' "$tp" 2>/dev/null)" in
     *'"content":"<scheduled-task name='*) return 0 ;;
