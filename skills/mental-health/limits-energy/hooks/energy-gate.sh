@@ -31,10 +31,16 @@ case "${ENERGY_BUDGET_WH_WEEK:-}" in (*[!0-9]*|'') exit 0 ;; esac
 # apply to it as to any other.
 is_scheduled_task() {
   # On the prompt-submit event, this prompt alone decides; never a tool
-  # call's input that happens to carry a prompt of its own.
+  # call's input that happens to carry a prompt of its own. A background
+  # task's notification or a subagent's report also arrives as a prompt; it
+  # isn't one, so the transcript decides for it, as on a tool call.
   case "$1" in *'"tool_input"'*) ;; *'"hook_event_name":"UserPromptSubmit"'*|*'"hook_event_name": "UserPromptSubmit"'*)
-    case "$1" in *'"prompt":"<scheduled-task name='*|*'"prompt": "<scheduled-task name='*) return 0 ;; esac
-    return 1 ;;
+    case "$1" in
+      *'"prompt":"<scheduled-task name='*|*'"prompt": "<scheduled-task name='*) return 0 ;;
+      *'"prompt":"<task-notification>'*|*'"prompt": "<task-notification>'*) ;;
+      *'"prompt":"<agent-message '*|*'"prompt": "<agent-message '*) ;;
+      *) return 1 ;;
+    esac ;;
   esac
   # On a tool call, the latest prompt in the transcript decides. A prompt is
   # a user line, or a prompt typed while the agent was busy (logged at once
