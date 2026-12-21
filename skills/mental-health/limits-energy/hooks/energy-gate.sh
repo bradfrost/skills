@@ -23,6 +23,48 @@ OVERRIDE="$DIR/state/override-energy-budget"
 [ "${ENERGY_BUDGET_MODE:-}" = "restrict" ] || exit 0
 case "${ENERGY_BUDGET_WH_WEEK:-}" in (*[!0-9]*|'') exit 0 ;; esac
 [ "${AI_LIMITS_AUTOMATION:-}" = "1" ] && exit 0
+# Scheduled-task runs (the Claude desktop app's scheduled tasks) can't set
+# their own environment, so they're recognised by the prompt the app sends
+# them, which always starts with <scheduled-task name=...>. Only the prompt
+# being answered counts: once you type into a scheduled-task session, even
+# while it's still running, your prompt is the latest one and the limits
+# apply to it as to any other.
+is_scheduled_task() {
+  # On the prompt-submit event, this prompt alone decides; never a tool
+  # call's input that happens to carry a prompt of its own. A background
+  # task's notification or a subagent's report also arrives as a prompt; it
+  # isn't one, so the transcript decides for it, as on a tool call.
+  case "$1" in *'"tool_input"'*) ;; *'"hook_event_name":"UserPromptSubmit"'*|*'"hook_event_name": "UserPromptSubmit"'*)
+    case "$1" in
+      *'"prompt":"<scheduled-task name='*|*'"prompt": "<scheduled-task name='*) return 0 ;;
+      *'"prompt":"<task-notification>'*|*'"prompt": "<task-notification>'*) ;;
+      *'"prompt":"<agent-message '*|*'"prompt": "<agent-message '*) ;;
+      *) return 1 ;;
+    esac ;;
+  esac
+  # On a tool call, the latest prompt in the transcript decides. A prompt is
+  # a user line, or a prompt typed while the agent was busy (logged at once
+  # as a queue enqueue, later as a queued_command attachment), that is not a
+  # tool result, a background-task notification, a subagent's report, a
+  # compaction summary, a logged API request, or a line the app marks isMeta
+  # (hook feedback, skill text). Read transcript_path from the hook's own
+  # fields, never from a tool's input.
+  tp=$(printf '%s' "${1%%\"tool_input\"*}" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+  [ -n "$tp" ] && [ -f "$tp" ] || return 1
+  last=$(grep -F -e '"type":"user","message":{"role":"user","content":' \
+      -e '"attachment":{"type":"queued_command"' \
+      -e '"type":"queue-operation","operation":"enqueue"' "$tp" 2>/dev/null \
+    | grep -vF -e '"isMeta":true' -e '"isCompactSummary":true' -e '"type":"api-request-blob"' \
+      -e '"content":"<task-notification>' -e '"commandMode":"task-notification"' \
+      -e '"content":"<agent-message ' \
+      -e '"content":[{"type":"tool_result"' -e '"content":[{"tool_use_id"' \
+    | tail -n 1)
+  case "$last" in
+    *'"message":{"role":"user","content":"<scheduled-task name='*) return 0 ;;
+  esac
+  return 1
+}
+is_scheduled_task "$(cat 2>/dev/null)" && exit 0
 [ -f "$LEDGER" ] || exit 0
 
 # The budget week is fixed, not rolling: it starts Monday at the day
